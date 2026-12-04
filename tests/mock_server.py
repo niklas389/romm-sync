@@ -48,6 +48,7 @@ class State:
         self.device_flows: dict[str, dict] = {}
         self.pair_codes: dict[str, str] = {}
         self.requests: list[tuple[str, str]] = []
+        self.assets: dict[str, bytes] = {}
         self.fail_next: dict[str, int] = {}
 
     def slot_head(self, rom_id, slot, emulators=None):
@@ -188,6 +189,9 @@ class Handler(BaseHTTPRequestHandler):
             st.tokens[tok] = None
             return self._send(200, {"id": 2, "name": "t", "scopes": [], "expires_at": None, "last_used_at": None,
                                     "created_at": now().isoformat(), "user_id": 1, "device_id": None, "raw_token": tok})
+
+        if method == "GET" and path in self.state.assets:
+            return self._send(200, raw=self.state.assets[path])
 
         tok = self._auth()
         if tok is None:

@@ -7,9 +7,10 @@ while the game runs and comes back to upload afterwards.
 
 from __future__ import annotations
 
+import logging
 import os
+import signal
 import threading
-from datetime import datetime, timezone
 from typing import Optional, Sequence
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
@@ -28,8 +29,8 @@ from romm_sync.config import Config, Mapping
 from romm_sync.engine import Conflict, SyncEngine, SyncResult
 from romm_sync.gui import theme
 from romm_sync.gui.navigation import Gamepads, NavigationFilter
+from romm_sync.gui.views import ConflictView, slot_label
 from romm_sync.gui.widgets import (
-    ChoiceCard,
     Cover,
     HintBar,
     Pill,
@@ -40,35 +41,9 @@ from romm_sync.gui.widgets import (
     fade_in,
     label,
 )
-from romm_sync.runner import CANCEL, LAUNCH, POST, PRE, RETRY, run_wrapped
+from romm_sync.runner import CANCEL, LAUNCH, POST, PRE, RETRY, install_signal_forwarding, run_wrapped
 
-SLOT_NAMES = {
-    "eglantine": "Eglantine",
-    "savage-wind": "Savage Wind",
-    "mkw-recomp": "mkw-recomp",
-    "recompia": "Recompia",
-}
-
-
-def slot_label(slot: str) -> str:
-    return SLOT_NAMES.get(slot, slot.replace("-", " ").title())
-
-
-def friendly_time(dt: Optional[datetime]) -> str:
-    if dt is None:
-        return "unknown time"
-    local = dt.astimezone()
-    today = datetime.now(timezone.utc).astimezone().date()
-    days = (today - local.date()).days
-    clock = local.strftime("%H:%M")
-    if days == 0:
-        return f"today, {clock}"
-    if days == 1:
-        return f"yesterday, {clock}"
-    if 1 < days < 7:
-        return f"{local:%A}, {clock}"
-    return f"{local:%d %b %Y}, {clock}"
-
+log = logging.getLogger("romm_sync")
 
 def has_display() -> bool:
     return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
@@ -201,8 +176,7 @@ class LaunchWindow(QWidget):
 
         self.status_page = self._build_status_page()
         self.pages.addWidget(self.status_page)
-        self.conflict_page = QWidget()
-        self.pages.addWidget(self.conflict_page)
+        self.conflict_page: Optional[ConflictView] = None
 
         if len(self.mappings) == 1 and self.mappings[0].cover:
             data = cached_cover(self.mappings[0].cover)
@@ -324,12 +298,18 @@ class LaunchWindow(QWidget):
             self.detail.setText(result.message)
 
     def on_conflict(self, c: Conflict) -> None:
-        self._build_conflict_page(c)
+        if self.conflict_page is not None:
+            self.pages.removeWidget(self.conflict_page)
+            self.conflict_page.deleteLater()
+        self.conflict_page = ConflictView(c, self.m)
+        self.conflict_page.chosen.connect(self._answer)
+        self.pages.addWidget(self.conflict_page)
         self.pages.setCurrentWidget(self.conflict_page)
         fade_in(self.conflict_page)
         self.hints.set_hints([("A", "Choose"), ("B", "Decide later")])
         self.hints.show()
-        (self.choice_server if c.newer == eng.KEEP_SERVER else self.choice_local).setFocus()
+        self._escape = lambda: self._answer(eng.SKIP)
+        self.conflict_page.focus_default()
 
     def on_ask_launch(self, results: list) -> None:
         failed = [r for r in results if not r.ok and r.status != "offline"]
@@ -391,90 +371,6 @@ class LaunchWindow(QWidget):
         self._escape = lambda: self.finished.emit(code)
         ok.setFocus()
         QTimer.singleShot(15000, lambda: self.finished.emit(code))
-
-    # -- conflict page --
-
-    def _build_conflict_page(self, c: Conflict) -> None:
-        m = self.m
-        old = self.conflict_page.layout()
-        if old is not None:
-            QWidget().setLayout(old)  # drop the previous one
-        col = QVBoxLayout(self.conflict_page)
-        col.setContentsMargins(m.px(64), m.px(40), m.px(64), m.px(28))
-        col.setSpacing(m.px(10))
-        col.addStretch(1)
-        col.addWidget(label("Which save do you want to keep?", "h1"), 0, Qt.AlignmentFlag.AlignHCenter)
-        sub = label(
-            f"{c.mapping.rom_name or c.mapping.title} · {slot_label(c.mapping.slot)} — "
-            "both this device and RomM have progress since the last sync.",
-            "muted",
-            wrap=True,
-        )
-        sub.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        col.addWidget(sub)
-        col.addSpacing(m.px(22))
-
-        cards = QHBoxLayout()
-        cards.setSpacing(m.px(24))
-        cards.addStretch(1)
-        server_time = c.server_saved_at or c.server_uploaded_at
-        self.choice_local = self._choice(
-            "This device",
-            f"Saved {friendly_time(c.local_updated_at)}",
-            f"{c.local_files} file{'s' if c.local_files != 1 else ''}",
-            newer=c.newer == eng.KEEP_LOCAL,
-            on=lambda: self._answer(eng.KEEP_LOCAL),
-        )
-        self.choice_server = self._choice(
-            "RomM",
-            f"Saved {friendly_time(server_time)}",
-            f"from {c.server_device}" if c.server_device else "from another device",
-            newer=c.newer == eng.KEEP_SERVER,
-            on=lambda: self._answer(eng.KEEP_SERVER),
-        )
-        cards.addWidget(self.choice_local)
-        cards.addWidget(self.choice_server)
-        cards.addStretch(1)
-        col.addLayout(cards)
-        col.addSpacing(m.px(22))
-
-        more = QHBoxLayout()
-        more.setSpacing(m.px(12))
-        more.addStretch(1)
-        both = button("Keep both", None, lambda: self._answer(eng.KEEP_BOTH))
-        both.setToolTip("Use RomM's save here and store this device's save on RomM as an extra copy")
-        later = button("Decide later", "ghost", lambda: self._answer(eng.SKIP))
-        more.addWidget(both)
-        more.addWidget(later)
-        more.addStretch(1)
-        col.addLayout(more)
-        note = label("The save you don't keep is backed up on this device.", "faint")
-        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        col.addSpacing(m.px(6))
-        col.addWidget(note)
-        col.addStretch(1)
-        self._escape = lambda: self._answer(eng.SKIP)
-
-    def _choice(self, title: str, when: str, extra: str, newer: bool, on) -> ChoiceCard:
-        m = self.m
-        card = ChoiceCard()
-        card.setFixedSize(m.px(320), m.px(200))
-        v = QVBoxLayout(card)
-        v.setContentsMargins(m.px(24), m.px(20), m.px(24), m.px(20))
-        v.setSpacing(m.px(6))
-        top = QHBoxLayout()
-        top.addWidget(label(title, "h2"))
-        top.addStretch(1)
-        if newer:
-            top.addWidget(label("NEWER", "badge"))
-        v.addLayout(top)
-        v.addStretch(1)
-        v.addWidget(label(when, "h3"))
-        v.addWidget(label(extra, "muted"))
-        v.addSpacing(m.px(6))
-        v.addWidget(label("Keep this one", "faint"))
-        card.activated.connect(on)
-        return card
 
     # -- helpers --
 
@@ -540,14 +436,28 @@ def run_with_gui(
     def work():
         try:
             outcome["code"] = run_wrapped(engine, mappings, command, ui)
+        except Exception as e:  # shown on screen, and logged
+            log.exception("launch wrapper failed")
+            bridge.result.emit(mappings[0], SyncResult(mappings[0].id, "error", str(e)))
         finally:
             bridge.done.emit(outcome["code"])
 
     win.finished.connect(lambda code: app.exit(code))
+    # Signals (Steam stopping the game) are handled on the main thread; a timer
+    # gives Python a moment to run its handlers while Qt's loop is busy.
+    old = install_signal_forwarding()
+    tick = QTimer()
+    tick.timeout.connect(lambda: None)
+    tick.start(200)
     win._show()
     t = threading.Thread(target=work, daemon=True)
     t.start()
-    app.exec()
+    try:
+        app.exec()
+    finally:
+        tick.stop()
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
     win.hide()
     t.join(timeout=1)
     return outcome["code"]

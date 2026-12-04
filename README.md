@@ -6,13 +6,12 @@ that keep their saves in folders: Eglantine, Savage Wind, mkw-recomp, Recompia
 and anything else you point it at.
 
 Before a game starts, romm-sync fetches the newest save from RomM. When the
-game exits, it uploads the new one. It is meant to be used through Steam
-launch options, so it works the same in Desktop Mode and in Game Mode.
+game exits, it uploads the new one. You hook it into a game through Steam
+launch options, and it behaves the same in Desktop Mode, Big Picture and
+SteamOS Game Mode, whether you use a mouse, a keyboard or a controller.
 
-> Status: phase 1, the sync engine and command line. The GUI (sign-in,
-> mappings, a syncing screen and a conflict dialog that work with a controller)
-> comes next. It has been tested against a mock of the RomM API, not yet
-> against a real server.
+> Status: tested against a mock of the RomM 5.5 API, not yet against a real
+> server. Please report anything that behaves differently on yours.
 
 ## How it works
 
@@ -26,102 +25,124 @@ launch options, so it works the same in Desktop Mode and in Game Mode.
   download or report a conflict. It uses what each device last synced, so
   differences between the devices' clocks do not matter.
 - **Conflicts** happen when both devices changed the save since they last
-  synced. The choices are:
-  - keep this device's copy
-  - take the server's copy
-  - both: take the server's copy, and store this device's copy on RomM as an
-    extra save without a slot
-  - skip
+  synced. romm-sync shows both saves, with when and on which device each was
+  saved, and lets you choose:
+  - keep this device's save
+  - keep RomM's save
+  - keep both: RomM's save is used here, and this device's save is stored on
+    RomM as an extra save without a slot
+  - decide later
 
-  In a terminal romm-sync asks. When nobody can be asked, the newest save
-  wins. **Whatever gets replaced is backed up locally first**, every time.
+  **Whatever gets replaced is backed up on this device first**, every time.
+  When nobody can be asked (no screen, or a script), a setting decides; by
+  default the newest save wins.
 - Eglantine saves sync across devices even though each Eglantine install has
   its own profile ID. Only the contents of the game's folder
   (`…/save/0000000000000000/<profile>/<title-id>/`) are synced. Eglantine's
   settings, keys and firmware are never touched.
 
-## Requirements
+## Install
 
-- Python 3.9 or newer. SteamOS and Arch ship it, and only the standard
-  library is used.
-- RomM 5.5 or newer, because this uses the device sync API. OIDC sign-in such
-  as Authentik works: you approve the device in the RomM web UI.
-
-## Setup
+Download `romm-sync-x86_64.AppImage` from the
+[releases](https://github.com/niklas389/romm-sync/releases), or from the
+artifacts of the latest build run until there is a release. Put it somewhere
+permanent and make it executable:
 
 ```bash
-git clone https://github.com/niklas389/romm-sync ~/romm-sync
+mkdir -p ~/Applications && mv ~/Downloads/romm-sync-x86_64.AppImage ~/Applications/
 ```
 
 ```bash
-~/romm-sync/bin/romm-sync login --server https://romm.example.com
+chmod +x ~/Applications/romm-sync-x86_64.AppImage
 ```
 
-The second command prints a link and a code. Open the link anywhere you are
-signed in to RomM and approve the device. Alternatively, use a client token's
-**Pair** button in RomM and pass the code with `--pair-code 12345678`.
+The AppImage includes its own Python and Qt, so nothing gets installed on
+SteamOS. It works the same on Arch.
 
-### Map your games
+## First start (Desktop Mode)
 
-Eglantine saves are found automatically and matched to RomM games by the
-title ID in the ROM file name:
+1. Open the AppImage.
+2. **Pair:** enter your RomM address and choose *Pair this device*. Open the
+   link, or scan the QR code, on any device where you are signed in to RomM,
+   and approve. This works with Authentik or any other sign-in. Alternatively,
+   choose *Enter a pairing code* and use a code from a client token's **Pair**
+   button in RomM.
+3. **Add games:**
+   - *Eglantine*: save folders are found automatically and matched to your
+     RomM games by the title ID in the ROM file name. *Add all matched* adds
+     them in one go.
+   - *PC port*: Savage Wind, mkw-recomp or Recompia. Pick the RomM game and
+     check the folder.
+   - *Other folder*: any game or emulator.
+4. On each game's page, choose **Copy** next to *Steam launch options*.
 
-```bash
-~/romm-sync/bin/romm-sync suggest
-```
+Do this on each device. The mappings belong to each device, because the save
+paths and Eglantine profile IDs differ.
 
-```bash
-~/romm-sync/bin/romm-sync suggest --apply
-```
-
-For the PC ports, use the built-in presets (find the ROM id with `search`):
-
-```bash
-~/romm-sync/bin/romm-sync search "Breath of the Wild"
-```
-
-```bash
-~/romm-sync/bin/romm-sync map add --preset savage-wind --rom 123
-```
-
-| Preset | Default save folder |
+| Port | Default save folder |
 |---|---|
-| `savage-wind` | `$SAVAGEWIND_DATA_ROOT/save`, else `~/.local/share/savagewind/save` |
-| `mkw-recomp` | `~/.local/share/mkw-recomp/profile` |
-| `recompia` | none: pass `--path` (the `save/` folder inside your Recompia game folder) |
+| Savage Wind | `$SAVAGEWIND_DATA_ROOT/save`, else `~/.local/share/savagewind/save` |
+| mkw-recomp | `~/.local/share/mkw-recomp/profile` |
+| Recompia | choose `save/` inside your Recompia game folder (Settings → Saves → Save folder). Its `save/account` identity syncs with it, so both devices share one account. |
 
-You can map any other folder too:
+## Hook games into Steam
 
-```bash
-~/romm-sync/bin/romm-sync map add --rom 123 --emulator myport --path ~/.local/share/myport/saves
+In the game's Steam shortcut, go to **Properties → Launch Options** and paste
+the copied line. It looks like this:
+
+```
+/home/deck/Applications/romm-sync-x86_64.AppImage run <mapping-id> -- %command%
 ```
 
-### Hook it into Steam
+When you start the game, a "Getting your save ready" screen appears for a
+moment, then the game starts. After you quit, "Saving your progress" uploads
+the save. If RomM is unreachable, the game starts anyway and the save is
+uploaded next time.
 
-In the game's Steam shortcut, go to Properties, then Launch Options, and paste
-the line from:
-
-```bash
-~/romm-sync/bin/romm-sync launch-options <mapping-id>
-```
-
-It looks like `/home/deck/romm-sync/bin/romm-sync run <mapping-id> -- %command%`.
 If one shortcut starts Eglantine itself rather than a specific game, use
 `run @eglantine -- %command%`. That syncs every Eglantine mapping.
 
-## Commands
+### The app in Game Mode
+
+To manage games from Game Mode as well, add the AppImage itself to Steam as a
+non-Steam game, in Desktop Mode. In Game Mode it opens full screen with large
+controls. Navigation:
+
+| Control | Action |
+|---|---|
+| D-pad or left stick | move |
+| A | select |
+| B | back |
+| Y | sync |
+| LB / RB | switch tab |
+
+Text fields use Steam's on-screen keyboard (Steam + X). Pairing is easiest
+from Desktop Mode.
+
+romm-sync reads the controller directly from `/dev/input`, because Game Mode
+gives a program gamepad input, not keyboard input. On SteamOS the logged-in
+user may read these devices. If the controller does nothing, check
+*Settings → About*: it says whether a controller was found.
+
+## Command line
+
+Everything also works without the GUI. With no command, the AppImage opens
+the app.
 
 | Command | What it does |
 |---|---|
-| `login`, `logout` | pair this device, or forget its token |
+| `login --server URL [--pair-code CODE]`, `logout` | pair this device, or forget its token |
 | `status` | mappings, their folders and the last sync |
 | `search TERM` | find a game's ROM id in RomM |
 | `suggest [--apply]` | find Eglantine saves and match them to RomM games |
-| `map add/list/remove/enable/disable` | manage mappings |
+| `map add --rom ID (--preset NAME \| --emulator NAME --path DIR)` | add a mapping |
+| `map list/remove/enable/disable` | manage mappings |
 | `sync [ids…]` | sync now (all mappings by default; `@eglantine` selects by emulator) |
-| `run ids… -- command` | sync, run the game, sync again |
+| `run ids… [--no-gui] -- command` | sync, run the game, sync again |
+| `launch-options ID` | print the Steam launch options |
 | `backups ID`, `restore ID [file]` | list or restore local backups |
-| `set --policy newest\|local\|server\|ask` | how conflicts are settled when nobody can be asked |
+| `set --policy newest\|local\|server` | how conflicts are settled when nobody can be asked |
+| `gui [--big]` | open the app (`--big`: full screen, large controls) |
 
 ## Files
 
@@ -134,21 +155,44 @@ that device's ID and paths.
 | Token (mode 600) | `~/.config/romm-sync/credentials.json` |
 | Backups | `~/.local/share/romm-sync/backups/<mapping>/` |
 | Log | `~/.local/state/romm-sync/romm-sync.log` |
+| Cover cache | `~/.cache/romm-sync/covers/` |
 
 ## Known limitations
 
-- **Quitting from Steam:** if Steam force-kills the whole process tree
-  instead of letting the game exit, the upload is skipped. The save is
-  uploaded on the next launch or the next `sync`.
+- **Quitting from Steam:** romm-sync passes Steam's stop signal on to the
+  game and stays alive to upload. If Steam force-kills the whole process tree
+  anyway, the upload is skipped. The save is then uploaded on the next launch
+  or the next sync.
 - **Beta server API:** RomM 5.5 is in beta, and its sync API may still change.
 - **Time zones:** "newest" uses the file times inside the save, which zip
   stores in local time. Both devices should use the same time zone.
 
 ## Development
 
+The sync engine and the command line need only Python 3.9 or newer and its
+standard library. The GUI needs PySide6. To run from a checkout:
+
 ```bash
-python3 -m unittest discover -s tests -t .
+pip install "PySide6-Essentials>=6.6,<7" "qrcode>=7"
+```
+
+```bash
+bin/romm-sync
+```
+
+To run the tests (the GUI tests are skipped without PySide6):
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t .
 ```
 
 The tests run two simulated devices against `tests/mock_server.py`. Its sync
 decisions follow RomM's `handler/sync/comparison.py`.
+
+To build the AppImage (needs [uv](https://docs.astral.sh/uv/)):
+
+```bash
+packaging/build-appimage.sh dist
+```
+
+CI builds it on every push. Pushing a `v*` tag publishes a release.

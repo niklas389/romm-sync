@@ -376,7 +376,7 @@ class SyncEngine:
         return SyncResult(
             m.id,
             "uploaded",
-            f"Uploaded ({local.file_count} files, {_size(len(data))})",
+            f"Uploaded ({local.file_count} file{'s' if local.file_count != 1 else ''}, {_size(len(data))})",
             details={"save_id": (saved or {}).get("id")},
         )
 

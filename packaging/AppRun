@@ -1,0 +1,5 @@
+#!/bin/sh
+# romm-sync AppImage entry point. It does not change the environment: when used
+# as a Steam launch wrapper, the game inherits it unchanged.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/python/bin/python3" -I -m romm_sync "$@"

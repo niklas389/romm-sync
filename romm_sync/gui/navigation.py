@@ -311,12 +311,8 @@ class NavigationFilter(QObject):
         if key in ARROWS:
             if isinstance(focus, QLineEdit) and key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
                 return False
-            if isinstance(focus, (QComboBox, QAbstractSpinBox)) and key in (
-                Qt.Key.Key_Up,
-                Qt.Key.Key_Down,
-            ):
-                if not focus.property("navVertical"):
-                    return False
+            if isinstance(focus, QAbstractSpinBox) and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                return False
             if isinstance(focus, QAbstractItemView):
                 model = focus.model()
                 row = focus.currentIndex().row()
@@ -328,8 +324,12 @@ class NavigationFilter(QObject):
                 if key == Qt.Key.Key_Down and row < 0 and last >= 0:
                     return False
             return move_focus(ARROWS[key], focus)
-        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and isinstance(focus, QAbstractButton):
-            if focus.isEnabled():
-                focus.animateClick()
-            return True
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if isinstance(focus, QAbstractButton):
+                if focus.isEnabled():
+                    focus.animateClick()
+                return True
+            if isinstance(focus, QComboBox):
+                focus.showPopup()
+                return True
         return False

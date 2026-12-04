@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import signal
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Optional, Protocol, Sequence
@@ -69,21 +70,39 @@ def sync_all(
     return results
 
 
-def run_game(command: Sequence[str], ui: WrapperUI) -> tuple[int, datetime, datetime]:
-    """Run the game and wait for it. SIGINT/SIGTERM go to the game, so the
-    wrapper itself lives on to upload the save after the game has exited."""
-    start = datetime.now(timezone.utc)
-    proc = subprocess.Popen(list(command))
-    forwarded = {}
+_game: Optional[subprocess.Popen] = None
+FORWARDED_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
-    def forward(signum, _frame):
+
+def forward_signal(signum, _frame=None) -> None:
+    """While the game runs, pass stop signals on to it, so the wrapper lives on to
+    upload the save after the game exits. While syncing, finish the sync (it takes
+    seconds) rather than leave a half-written save; only Ctrl+C interrupts."""
+    if _game is not None and _game.poll() is None:
         try:
-            proc.send_signal(signum)
+            _game.send_signal(signum)
         except ProcessLookupError:
             pass
+        return
+    if signum == signal.SIGINT:
+        raise KeyboardInterrupt
+    log.info("signal %s while syncing: finishing the sync first", signum)
 
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        forwarded[sig] = signal.signal(sig, forward)
+
+def install_signal_forwarding() -> dict:
+    """Must run on the main thread (a Python rule). Returns the old handlers."""
+    return {sig: signal.signal(sig, forward_signal) for sig in FORWARDED_SIGNALS}
+
+
+def run_game(command: Sequence[str], ui: WrapperUI) -> tuple[int, datetime, datetime]:
+    """Run the game and wait for it."""
+    global _game
+    start = datetime.now(timezone.utc)
+    proc = subprocess.Popen(list(command))
+    _game = proc
+    forwarded = {}
+    if threading.current_thread() is threading.main_thread():
+        forwarded = install_signal_forwarding()
     ui.game_running(True)
     try:
         while True:
@@ -93,6 +112,7 @@ def run_game(command: Sequence[str], ui: WrapperUI) -> tuple[int, datetime, date
             except InterruptedError:
                 continue
     finally:
+        _game = None
         for sig, handler in forwarded.items():
             signal.signal(sig, handler)
         ui.game_running(False)

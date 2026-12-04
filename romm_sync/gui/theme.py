@@ -94,6 +94,7 @@ QPushButton:disabled {{ color: {FAINT}; background: {SURFACE}; }}
 QPushButton[role="primary"] {{ background: {ACCENT}; border-color: {ACCENT}; color: white; }}
 QPushButton[role="primary"]:hover {{ background: {ACCENT_HOVER}; }}
 QPushButton[role="primary"]:focus {{ border-color: {FOCUS}; }}
+QPushButton[role="primary"]:disabled {{ background: {ACCENT_SOFT}; border-color: {ACCENT_SOFT}; color: {FAINT}; }}
 QPushButton[role="danger"] {{ color: {BAD}; }}
 QPushButton[role="ghost"] {{ background: transparent; border-color: transparent; color: {MUTED}; }}
 QPushButton[role="ghost"]:hover {{ color: {TEXT}; background: {RAISED}; }}
@@ -125,6 +126,11 @@ QLineEdit, QComboBox, QSpinBox {{
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {FOCUS}; }}
 QComboBox QAbstractItemView {{ background: {RAISED}; border: 1px solid {BORDER}; selection-background-color: {ACCENT_SOFT}; }}
 QComboBox::drop-down {{ border: none; width: {px(28)}px; }}
+
+QCheckBox {{ spacing: {px(10)}px; color: {TEXT}; padding: {px(4)}px; border-radius: {px(8)}px; border: 2px solid transparent; }}
+QCheckBox:focus {{ border-color: {FOCUS}; }}
+QCheckBox::indicator {{ width: {px(20)}px; height: {px(20)}px; border-radius: {px(6)}px; border: 2px solid {BORDER}; background: {BG}; }}
+QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 
 QListWidget {{
     background: transparent; border: none;

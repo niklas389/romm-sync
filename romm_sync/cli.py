@@ -242,6 +242,7 @@ def cmd_map_add(a, cfg: Config) -> int:
         rom_name=title,
         platform=rom.get("platform_slug") or "",
         exclude=list(preset.exclude if preset else ()) + (a.exclude or []),
+        cover=rom.get("path_cover_large") or rom.get("path_cover_small") or "",
     )
     try:
         cfg.add(mapping, replace=a.replace)
@@ -327,6 +328,7 @@ def cmd_suggest(a, cfg: Config) -> int:
                         name=f"{title} (Eglantine)",
                         rom_name=title,
                         platform=rom.get("platform_slug") or "",
+                        cover=rom.get("path_cover_large") or rom.get("path_cover_small") or "",
                     )
                 )
                 added += 1
@@ -420,6 +422,16 @@ def cmd_restore(a, cfg: Config) -> int:
     return 0
 
 
+def cmd_gui(a, cfg: Config) -> int:
+    try:
+        from romm_sync.gui.app import main as gui_main
+    except ImportError as e:
+        raise CliError(f"the app needs PySide6 ({e}); the command line works without it") from None
+    if a.big:
+        os.environ["ROMM_SYNC_BIG"] = "1"
+    return gui_main([])
+
+
 def cmd_set(a, cfg: Config) -> int:
     if a.policy:
         cfg.conflict_policy = a.policy
@@ -508,6 +520,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("backup", nargs="?")
     s.set_defaults(func=cmd_restore)
 
+    s = sub.add_parser("gui", help="open the app (the default with no command)")
+    s.add_argument("--big", action="store_true", help="full screen with large controls (Game Mode)")
+    s.set_defaults(func=cmd_gui)
+
     s = sub.add_parser("set", help="change settings")
     s.add_argument("--policy", choices=CONFLICT_POLICIES, help="conflicts when no window can ask")
     s.add_argument("--backup-keep", type=int, help="local backups kept per mapping")
@@ -528,14 +544,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     a = parser.parse_args(argv)
     if a.cmd == "run":
         a.command = command or a.command
+    if a.cmd is None:
+        try:
+            from romm_sync.gui.app import main as gui_main  # optional (PySide6)
+        except ImportError:
+            parser.print_help()
+            return 0
+        setup_logging(a.verbose)
+        return gui_main([])
     if not getattr(a, "func", None):
-        if a.cmd is None:
-            try:
-                from romm_sync.gui.app import main as gui_main  # optional (PySide6)
-            except ImportError:
-                parser.print_help()
-                return 0
-            return gui_main()
         parser.print_help()
         return 0
     setup_logging(a.verbose)
