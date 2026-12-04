@@ -1,0 +1,123 @@
+"""GUI tests (offscreen). Skipped when PySide6 is not installed."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QHBoxLayout, QWidget
+except ImportError:  # pragma: no cover
+    QApplication = None
+
+
+@unittest.skipIf(QApplication is None, "PySide6 not installed")
+class NavigationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from romm_sync.gui.wrapper import ensure_app
+
+        cls.app, cls.m = ensure_app(False)
+
+    def settle(self, seconds=0.05):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.app.processEvents()
+
+    def test_arrows_move_focus_spatially_and_enter_clicks(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        top = QHBoxLayout()
+        a, b = QPushButton("a"), QPushButton("b")
+        top.addWidget(a)
+        top.addWidget(b)
+        v.addLayout(top)
+        c = QPushButton("c")
+        v.addWidget(c)
+        clicked = []
+        c.clicked.connect(lambda: clicked.append("c"))
+        w.resize(400, 200)
+        w.show()
+        w.activateWindow()
+        a.setFocus()
+        self.settle()
+        QTest.keyClick(a, Qt.Key.Key_Right)
+        self.assertIs(self.app.focusWidget(), b)
+        QTest.keyClick(b, Qt.Key.Key_Down)
+        self.assertIs(self.app.focusWidget(), c)
+        QTest.keyClick(c, Qt.Key.Key_Return)
+        self.settle(0.3)
+        self.assertEqual(clicked, ["c"])
+        w.close()
+
+    def test_steam_artwork_is_drawn_at_steams_sizes(self):
+        from romm_sync.gui import artwork
+
+        with tempfile.TemporaryDirectory() as d:
+            images = artwork.render_all(Path(d))
+            from PySide6.QtGui import QImage
+
+            sizes = {k: QImage(str(v)).size().toTuple() for k, v in images.items()}
+            self.assertEqual(sizes["p"], (600, 900))
+            self.assertEqual(sizes[""], (920, 430))
+            self.assertEqual(sizes["_hero"], (1920, 620))
+            self.assertEqual(sizes["_icon"], (256, 256))
+
+    def test_gamepad_buttons_map_to_keys(self):
+        from romm_sync.gui import navigation as nav
+
+        self.assertEqual(nav.BUTTON_KEYS[nav.BTN_SOUTH], Qt.Key.Key_Return)
+        self.assertEqual(nav.BUTTON_KEYS[nav.BTN_EAST], Qt.Key.Key_Escape)
+
+
+@unittest.skipIf(QApplication is None, "PySide6 not installed")
+class LaunchWindowTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ["ROMM_SYNC_HOME"] = str(Path(self.tmp.name) / "home")
+        os.environ.setdefault("DISPLAY", ":0")  # has_display(); offscreen ignores it
+        from tests.mock_server import MockRomm
+
+        self.server = MockRomm().__enter__()
+
+    def tearDown(self):
+        self.server.__exit__(None, None, None)
+        os.environ.pop("ROMM_SYNC_HOME", None)
+        self.tmp.cleanup()
+
+    def test_run_with_gui_syncs_runs_game_and_returns_its_exit_code(self):
+        from romm_sync import config as cfgmod
+        from romm_sync.api import RommClient
+        from romm_sync.config import Config, Mapping
+        from romm_sync.engine import SyncEngine
+        from romm_sync.gui.wrapper import run_with_gui
+
+        token, dev = self.server.add_token("ally")
+        saves = Path(self.tmp.name) / "saves"
+        saves.mkdir()
+        (saves / "a.sav").write_bytes(b"one")
+        cfg = Config(server_url=self.server.url, device_id=dev, device_name="ally")
+        cfg.mappings.append(Mapping(id="g", rom_id=101, slot="eglantine", path=str(saves), emulator="eglantine"))
+        cfg.save()
+        cfgmod.save_token(token)
+        engine = SyncEngine(cfg, RommClient(cfg.server_url, token))
+        game = [sys.executable, "-c",
+                "import sys,os,time;p=sys.argv[1];open(p,'wb').write(b'two');"
+                "t=time.time()+5;os.utime(p,(t,t));sys.exit(3)", str(saves / "a.sav")]
+        code = run_with_gui(cfg, engine, cfg.mappings, game)
+        self.assertEqual(code, 3)
+        stored = [s for s in self.server.state.saves.values() if s["slot"] == "eglantine"]
+        self.assertEqual(len(stored), 2)  # before the game, and after it
+
+
+if __name__ == "__main__":
+    unittest.main()

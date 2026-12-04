@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=romm-sync
+GenericName=Save sync for RomM
+Comment=Keep game saves in sync with your RomM server
+Exec=romm-sync
+Icon=romm-sync
+Categories=Game;Utility;
+Terminal=false
