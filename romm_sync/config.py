@@ -73,6 +73,9 @@ class Config:
     conflict_policy: str = "ask"  # used when nobody can be asked: see engine.policy_resolver
     backup_keep: int = 20
     server_versions_keep: int = 10
+    update_check: bool = True  # look for a new release when the app opens
+    update_channel: str = "stable"  # or "prerelease"
+    update_skipped: str = ""  # a version the user chose to skip
     mappings: list[Mapping] = field(default_factory=list)
 
     # -- mappings ---------------------------------------------------------
