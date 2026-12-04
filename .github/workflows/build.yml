@@ -21,7 +21,7 @@ jobs:
       - name: Qt runtime libraries
         run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
       - name: Tests without the GUI (standard library only)
-        run: python -m unittest tests.test_sync tests.test_steam -v
+        run: python -m unittest tests.test_sync tests.test_steam tests.test_update -v
       - name: Tests with the GUI
         env:
           QT_QPA_PLATFORM: offscreen
@@ -37,12 +37,22 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Qt runtime libraries (for the build's smoke test)
         run: sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i "s/^__version__ = .*/__version__ = \"$version\"/" romm_sync/__init__.py
+          grep -n __version__ romm_sync/__init__.py
       - name: Build
         run: packaging/build-appimage.sh dist
+      - name: Checksum (the updater refuses a download that does not match)
+        run: cd dist && sha256sum romm-sync-x86_64.AppImage > romm-sync-x86_64.AppImage.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: romm-sync-x86_64.AppImage
-          path: dist/romm-sync-x86_64.AppImage
+          path: |
+            dist/romm-sync-x86_64.AppImage
+            dist/romm-sync-x86_64.AppImage.sha256
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -57,4 +67,9 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" romm-sync-x86_64.AppImage --repo "$GITHUB_REPOSITORY" --generate-notes
+        # A tag with a suffix (v0.2.0-beta.1) is published as a pre-release.
+        run: |
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" romm-sync-x86_64.AppImage romm-sync-x86_64.AppImage.sha256 \
+            --repo "$GITHUB_REPOSITORY" --generate-notes "${pre[@]}"

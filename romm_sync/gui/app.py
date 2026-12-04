@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from romm_sync import __version__, archive, auth, paths, presets, steam
+from romm_sync import __version__, archive, auth, paths, presets, steam, update
 from romm_sync import config as cfgmod
 from romm_sync.api import ApiError, OfflineError, RommClient
 from romm_sync.config import Config, Mapping, SyncState
@@ -53,6 +53,11 @@ from romm_sync.gui.widgets import (
 from romm_sync.gui.wrapper import ensure_app, has_display
 
 log = logging.getLogger("romm_sync")
+
+UPDATE_CHANNELS = [
+    (update.STABLE, "Stable releases"),
+    (update.PRERELEASE, "Stable releases and pre-releases"),
+]
 
 POLICIES = [
     ("newest", "The newest save wins"),
@@ -1116,6 +1121,7 @@ class SettingsPage(Page):
         k.setColumnStretch(0, 1)
         v.addWidget(keep)
         v.addWidget(self._steam_card())
+        v.addWidget(self._update_card())
 
         about = Card()
         ab = QVBoxLayout(about)
@@ -1132,6 +1138,52 @@ class SettingsPage(Page):
         v.addWidget(about)
         v.addStretch(1)
         self.root.addWidget(scroll(inner), 1)
+
+    # -- updates --
+
+    def _update_card(self) -> Card:
+        m, cfg = self.m, self.app.cfg
+        card = Card()
+        c = QVBoxLayout(card)
+        c.setContentsMargins(m.px(24), m.px(20), m.px(24), m.px(20))
+        c.setSpacing(m.px(8))
+        c.addWidget(label("Updates", "h2"))
+        c.addWidget(label(f"This is romm-sync {__version__}.", "muted"))
+        reason = update.why_not_installable()
+        if reason:
+            c.addWidget(label(reason, "faint", wrap=True))
+        channel = QComboBox()
+        for key, text in UPDATE_CHANNELS:
+            channel.addItem(text, key)
+        keys = [k for k, _ in UPDATE_CHANNELS]
+        channel.setCurrentIndex(keys.index(cfg.update_channel) if cfg.update_channel in keys else 0)
+        channel.currentIndexChanged.connect(lambda _i: self._set("update_channel", channel.currentData()))
+        c.addWidget(channel)
+        auto = QCheckBox("Look for updates when the app opens")
+        auto.setChecked(cfg.update_check)
+        auto.toggled.connect(lambda on: self._set("update_check", on))
+        c.addWidget(auto)
+        row = QHBoxLayout()
+        self.update_button = button("Check for updates", None, self.check_updates)
+        row.addWidget(self.update_button)
+        row.addStretch(1)
+        c.addLayout(row)
+        return card
+
+    def check_updates(self) -> None:
+        btn = self.update_button
+        btn.setEnabled(False)
+        btn.setText("Checking…")
+
+        def reset() -> None:
+            try:
+                btn.setEnabled(True)
+                btn.setText("Check for updates")
+            except RuntimeError:
+                pass
+
+        self.focus_target = btn
+        self.app.check_updates(manual=True, finished=reset)
 
     # -- Steam --
 
@@ -1292,6 +1344,136 @@ class ConfirmPage(Page):
         return True
 
 
+class _Progress(QObject):
+    changed = Signal(int, int)
+
+
+class UpdatePage(Page):
+    hints = [("A", "Select"), ("B", "Later")]
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.root = QVBoxLayout(self)
+        self.busy = False
+        self.signals = _Progress()
+        self.signals.changed.connect(self._progress)
+
+    def offer(self, release: "update.Release", return_to: str) -> None:
+        m = self.m
+        self.release, self.return_to, self.busy = release, return_to, False
+        clear_layout(self.root)
+        self.root.setContentsMargins(m.px(36), m.px(28), m.px(36), m.px(20))
+        self.root.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        card = Card()
+        card.setFixedWidth(m.px(680))
+        v = QVBoxLayout(card)
+        v.setContentsMargins(m.px(32), m.px(28), m.px(32), m.px(28))
+        v.setSpacing(m.px(10))
+        head = QHBoxLayout()
+        head.addWidget(label(f"romm-sync {release.version} is available", "h2", wrap=True), 1)
+        if release.prerelease:
+            head.addWidget(Pill("changed", "Pre-release"))
+        v.addLayout(head)
+        v.addWidget(label(f"You have {__version__}. Your settings, games and saves stay as they are.", "muted",
+                          wrap=True))
+        if release.notes.strip():
+            notes = label("", None, wrap=True)
+            notes.setTextFormat(Qt.TextFormat.MarkdownText)
+            notes.setText(release.notes.strip()[:4000])
+            notes.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            notes.setStyleSheet(f"color: {theme.MUTED};")
+            box = QWidget()
+            nb = QVBoxLayout(box)
+            nb.setContentsMargins(0, 0, m.px(8), 0)
+            nb.addWidget(notes)
+            nb.addStretch(1)
+            area = scroll(box)
+            area.setMaximumHeight(m.px(260))
+            v.addWidget(area)
+        self.status = label("", "muted", wrap=True)
+        self.status.hide()
+        v.addWidget(self.status)
+        v.addSpacing(m.px(8))
+        actions = QHBoxLayout()
+        self.later = button("Later", None, self.back)
+        self.skip = button("Skip this version", "ghost", self._skip)
+        actions.addWidget(self.skip)
+        actions.addStretch(1)
+        actions.addWidget(self.later)
+        reason = update.why_not_installable()
+        if reason:
+            self.status.setText(reason + " Download the new AppImage from the release page.")
+            self.status.show()
+            self.now = None
+            self.focus_target = self.later
+        else:
+            self.now = button("Update and restart", "primary", self._install)
+            actions.addWidget(self.now)
+            self.focus_target = self.now
+        v.addLayout(actions)
+        row.addWidget(card)
+        row.addStretch(1)
+        self.root.addLayout(row)
+        self.root.addStretch(1)
+
+    def first_focus(self):
+        return getattr(self, "focus_target", None)
+
+    def back(self) -> bool:
+        if self.busy:
+            return True
+        self.app._show_page(self.return_to)
+        return True
+
+    def _skip(self) -> None:
+        self.app.cfg.update_skipped = self.release.version
+        self.app.cfg.save()
+        self.back()
+
+    def _progress(self, done: int, total: int) -> None:
+        mb = 1024 * 1024
+        if total:
+            self.status.setText(f"Downloading… {done // mb} of {total // mb} MB")
+        else:
+            self.status.setText(f"Downloading… {done // mb} MB")
+
+    def _install(self) -> None:
+        self.busy = True
+        for b in (self.now, self.later, self.skip):
+            b.setEnabled(False)
+        self.status.setText("Downloading…")
+        self.status.show()
+        release, signals = self.release, self.signals
+
+        def failed(e) -> None:
+            self.busy = False
+            for b in (self.now, self.later, self.skip):
+                b.setEnabled(True)
+            self.status.setText(f"The update did not work: {e}")
+            self.later.setFocus()
+
+        run_async(
+            lambda: update.install(release, progress=signals.changed.emit),
+            self._installed,
+            failed,
+            context=self,
+        )
+
+    def _installed(self, target) -> None:
+        self.status.setText("Updated. Restarting…")
+        try:
+            update.relaunch(target, ["gui"])
+        except OSError as e:
+            self.busy = False
+            self.status.setText(f"Updated. Open romm-sync again to use {self.release.version} ({e}).")
+            self.later.setEnabled(True)
+            self.later.setText("Close")
+            return
+        QTimer.singleShot(300, QGuiApplication.instance().quit)
+
+
 class ConflictPage(Page):
     hints = [("A", "Choose"), ("B", "Decide later")]
 
@@ -1378,6 +1560,7 @@ class MainWindow(QWidget):
             "settings": SettingsPage(self),
             "confirm": ConfirmPage(self),
             "conflict": ConflictPage(self),
+            "update": UpdatePage(self),
         }
         for p in self.pages.values():
             self.stack.addWidget(p)
@@ -1397,6 +1580,38 @@ class MainWindow(QWidget):
         else:
             self.rail.hide()
             self.go("signin")
+        if self.cfg.update_check and update.running_appimage() is not None:
+            QTimer.singleShot(1500, self.check_updates)
+
+    # -- updates --
+
+    def check_updates(self, manual: bool = False, finished: Optional[Callable] = None) -> None:
+        channel = self.cfg.update_channel
+
+        def found(release) -> None:
+            if finished:
+                finished()
+            if release is None:
+                if manual:
+                    self.toast(f"romm-sync {__version__} is the newest version.")
+                return
+            if not manual and release.version == self.cfg.update_skipped:
+                return
+            current = self.current_key()
+            if not manual and current in ("confirm", "conflict", "update"):
+                self.toast(f"romm-sync {release.version} is available: Settings → Updates.")
+                return
+            self.pages["update"].offer(release, current)
+            self._show_page("update")
+
+        def failed(e) -> None:
+            if finished:
+                finished()
+            log.info("update check failed: %s", e)
+            if manual:
+                self.toast(f"Could not check for updates: {e}", 6000)
+
+        run_async(lambda: update.available(channel), found, failed, context=self)
 
     # -- navigation --
 

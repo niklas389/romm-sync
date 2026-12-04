@@ -59,6 +59,20 @@ chmod +x ~/Applications/romm-sync-x86_64.AppImage
 The AppImage includes its own Python and Qt, so nothing gets installed on
 SteamOS. It works the same on Arch.
 
+### Updates
+
+When the app opens, it looks for a newer release on GitHub. If there is one,
+it shows what is new and asks; *Update and restart* downloads the new
+AppImage, checks it against the SHA-256 published with the release, and
+replaces the file in place. The path stays the same, so the Steam shortcut
+and the games' launch options keep working. A download that does not match
+is thrown away and nothing changes.
+
+*Settings → Updates* chooses between stable releases only and stable releases
+plus pre-releases (each device decides for itself), turns the check off, and
+checks on demand. Games launched through Steam never check, so updates never
+delay a game. Update both devices, so that they run the same version.
+
 ## First start (Desktop Mode)
 
 1. Open the AppImage.
@@ -149,8 +163,10 @@ the app.
 | `launch-options ID` | print the Steam launch options |
 | `backups ID`, `restore ID [file]` | list or restore local backups |
 | `set --policy newest\|local\|server` | how conflicts are settled when nobody can be asked |
+| `set --updates stable\|prerelease` | which releases updates offer |
 | `gui [--big]` | open the app (`--big`: full screen, large controls) |
 | `add-to-steam [--yes]` | add the app to Steam as a non-Steam game (restarts Steam) |
+| `update [--check] [--pre]` | update the AppImage to the newest release (`--pre`: include pre-releases) |
 
 ## Files
 
@@ -205,4 +221,6 @@ To build the AppImage (needs [uv](https://docs.astral.sh/uv/)):
 packaging/build-appimage.sh dist
 ```
 
-CI builds it on every push. Pushing a `v*` tag publishes a release.
+CI builds it on every push. Pushing a `v*` tag publishes a release with the
+AppImage and its `.sha256`; the version is taken from the tag. A tag with a
+suffix, such as `v0.2.0-beta.1`, is published as a pre-release.

@@ -464,6 +464,41 @@ def cmd_add_to_steam(a, cfg: Config) -> int:
     return 0
 
 
+def cmd_update(a, cfg: Config) -> int:
+    from romm_sync import update
+
+    channel = update.PRERELEASE if a.pre else cfg.update_channel
+    try:
+        release = update.available(channel)
+    except update.UpdateError as e:
+        raise CliError(str(e)) from None
+    if release is None:
+        out(f"romm-sync {__version__} is the newest version.")
+        return 0
+    kind = " (pre-release)" if release.prerelease else ""
+    out(f"romm-sync {release.version}{kind} is available; this is {__version__}.")
+    out(release.page_url)
+    if a.check:
+        return 0
+    reason = update.why_not_installable()
+    if reason:
+        raise CliError(reason)
+    last = [-1]
+
+    def progress(done: int, total: int) -> None:
+        pct = done * 100 // total if total else 0
+        if pct // 10 != last[0]:
+            last[0] = pct // 10
+            out(f"  {done // 1048576} MB" + (f" of {total // 1048576} MB" if total else ""))
+
+    try:
+        target = update.install(release, progress=progress)
+    except update.UpdateError as e:
+        raise CliError(str(e)) from None
+    out(f"Updated {target} to {release.version}.")
+    return 0
+
+
 def cmd_set(a, cfg: Config) -> int:
     if a.policy:
         cfg.conflict_policy = a.policy
@@ -471,6 +506,8 @@ def cmd_set(a, cfg: Config) -> int:
         cfg.backup_keep = max(1, a.backup_keep)
     if a.server_versions_keep is not None:
         cfg.server_versions_keep = max(0, a.server_versions_keep)
+    if a.updates is not None:
+        cfg.update_channel = a.updates
     cfg.save()
     return 0
 
@@ -560,10 +597,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-y", "--yes", action="store_true", help="restart Steam without asking")
     s.set_defaults(func=cmd_add_to_steam)
 
+    s = sub.add_parser("update", help="update the AppImage to the newest release")
+    s.add_argument("--check", action="store_true", help="only say whether there is a newer release")
+    s.add_argument("--pre", action="store_true", help="include pre-releases this time")
+    s.set_defaults(func=cmd_update)
+
     s = sub.add_parser("set", help="change settings")
     s.add_argument("--policy", choices=CONFLICT_POLICIES, help="conflicts when no window can ask")
     s.add_argument("--backup-keep", type=int, help="local backups kept per mapping")
     s.add_argument("--server-versions-keep", type=int, help="versions RomM keeps per slot (0: all)")
+    s.add_argument("--updates", choices=["stable", "prerelease"], help="which releases updates offer")
     s.set_defaults(func=cmd_set)
     return p
 
