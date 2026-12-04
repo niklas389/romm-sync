@@ -59,6 +59,19 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(clicked, ["c"])
         w.close()
 
+    def test_steam_artwork_is_drawn_at_steams_sizes(self):
+        from romm_sync.gui import artwork
+
+        with tempfile.TemporaryDirectory() as d:
+            images = artwork.render_all(Path(d))
+            from PySide6.QtGui import QImage
+
+            sizes = {k: QImage(str(v)).size().toTuple() for k, v in images.items()}
+            self.assertEqual(sizes["p"], (600, 900))
+            self.assertEqual(sizes[""], (920, 430))
+            self.assertEqual(sizes["_hero"], (1920, 620))
+            self.assertEqual(sizes["_icon"], (256, 256))
+
     def test_gamepad_buttons_map_to_keys(self):
         from romm_sync.gui import navigation as nav
 

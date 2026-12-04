@@ -59,10 +59,10 @@ echo ">> AppDir"
 cp "$ROOT/packaging/AppRun" "$APPDIR/AppRun"
 chmod +x "$APPDIR/AppRun"
 cp "$ROOT/packaging/romm-sync.desktop" "$APPDIR/romm-sync.desktop"
-cp "$ROOT/packaging/romm-sync.svg" "$APPDIR/romm-sync.svg"
+cp "$ROOT/romm_sync/gui/assets/romm-sync.svg" "$APPDIR/romm-sync.svg"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/scalable/apps"
-cp "$ROOT/packaging/romm-sync.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/romm-sync.svg"
-QT_QPA_PLATFORM=offscreen "$PY" -I - "$ROOT/packaging/romm-sync.svg" "$APPDIR/.DirIcon" <<'PYEOF'
+cp "$ROOT/romm_sync/gui/assets/romm-sync.svg" "$APPDIR/usr/share/icons/hicolor/scalable/apps/romm-sync.svg"
+QT_QPA_PLATFORM=offscreen "$PY" -I - "$ROOT/romm_sync/gui/assets/romm-sync.svg" "$APPDIR/.DirIcon" <<'PYEOF'
 import sys
 from PySide6.QtGui import QGuiApplication, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer

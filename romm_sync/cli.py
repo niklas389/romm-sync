@@ -432,6 +432,38 @@ def cmd_gui(a, cfg: Config) -> int:
     return gui_main([])
 
 
+def cmd_add_to_steam(a, cfg: Config) -> int:
+    from romm_sync import steam
+
+    cfg_dir = steam.user_config_dir()
+    if cfg_dir is None:
+        raise CliError("Steam was not found. Start Steam once and sign in, then try again.")
+    if steam.steam_running() and not a.yes:
+        out("Steam has to restart for this: it closes, romm-sync adds itself, and Steam starts again.")
+        if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    icon, art = None, None
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        from romm_sync.gui import artwork
+
+        if QGuiApplication.instance() is None:
+            if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+                os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+            _qt = QGuiApplication([])  # noqa: F841  (fonts need an application object)
+        images = artwork.render_all(paths.data_dir() / "steam")
+        icon, art = images.get("_icon"), artwork.installer(images)
+    except ImportError:
+        out("PySide6 is not available: adding the shortcut without artwork.")
+    try:
+        appid = steam.add_to_steam(icon=icon, artwork=art, progress=lambda m: out(m + "…"))
+    except steam.SteamError as e:
+        raise CliError(str(e)) from None
+    out(f"Added romm-sync to Steam (shortcut {appid}). Open it from your library, also in Game Mode.")
+    return 0
+
+
 def cmd_set(a, cfg: Config) -> int:
     if a.policy:
         cfg.conflict_policy = a.policy
@@ -523,6 +555,10 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("gui", help="open the app (the default with no command)")
     s.add_argument("--big", action="store_true", help="full screen with large controls (Game Mode)")
     s.set_defaults(func=cmd_gui)
+
+    s = sub.add_parser("add-to-steam", help="add the app to Steam, to open it from Game Mode")
+    s.add_argument("-y", "--yes", action="store_true", help="restart Steam without asking")
+    s.set_defaults(func=cmd_add_to_steam)
 
     s = sub.add_parser("set", help="change settings")
     s.add_argument("--policy", choices=CONFLICT_POLICIES, help="conflicts when no window can ask")

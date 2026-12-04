@@ -6,6 +6,7 @@ Picture it runs full screen with larger controls (see theme.is_big_mode).
 
 from __future__ import annotations
 
+import logging
 import socket
 import sys
 from pathlib import Path
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from romm_sync import __version__, archive, auth, paths, presets
+from romm_sync import __version__, archive, auth, paths, presets, steam
 from romm_sync import config as cfgmod
 from romm_sync.api import ApiError, OfflineError, RommClient
 from romm_sync.config import Config, Mapping, SyncState
@@ -50,6 +51,8 @@ from romm_sync.gui.widgets import (
     run_async,
 )
 from romm_sync.gui.wrapper import ensure_app, has_display
+
+log = logging.getLogger("romm_sync")
 
 POLICIES = [
     ("newest", "The newest save wins"),
@@ -1112,6 +1115,7 @@ class SettingsPage(Page):
         )
         k.setColumnStretch(0, 1)
         v.addWidget(keep)
+        v.addWidget(self._steam_card())
 
         about = Card()
         ab = QVBoxLayout(about)
@@ -1128,6 +1132,95 @@ class SettingsPage(Page):
         v.addWidget(about)
         v.addStretch(1)
         self.root.addWidget(scroll(inner), 1)
+
+    # -- Steam --
+
+    def _steam_card(self) -> Card:
+        m = self.m
+        card = Card()
+        c = QVBoxLayout(card)
+        c.setContentsMargins(m.px(24), m.px(20), m.px(24), m.px(20))
+        c.setSpacing(m.px(8))
+        head = QHBoxLayout()
+        head.addWidget(label("Steam", "h2"))
+        head.addStretch(1)
+        added = steam.is_added()
+        if added:
+            head.addWidget(Pill("in_sync", "In your library"))
+        c.addLayout(head)
+        locked = steam.in_game_mode() and steam.steam_running()
+        if locked:
+            text = (
+                "romm-sync is in your Steam library."
+                if added
+                else "To open romm-sync from Game Mode, add it to Steam once from Desktop Mode: "
+                "Steam has to restart for that, which it cannot do inside Game Mode."
+            )
+        elif added:
+            text = (
+                "romm-sync is in your Steam library, so you can open it from Game Mode. "
+                "Add it again after moving the AppImage, or to restore its artwork."
+            )
+        else:
+            text = (
+                "Adds romm-sync to your Steam library as a non-Steam game, with artwork, "
+                "so you can open it from Game Mode and Big Picture."
+            )
+        c.addWidget(label(text, "muted", wrap=True))
+        if not locked:
+            row = QHBoxLayout()
+            self.steam_button = button("Add again" if added else "Add to Steam", None if added else "primary",
+                                       self.add_to_steam)
+            row.addWidget(self.steam_button)
+            row.addStretch(1)
+            c.addLayout(row)
+        return card
+
+    def add_to_steam(self) -> None:
+        if steam.user_config_dir() is None:
+            self.app.toast("Steam was not found. Start Steam once and sign in, then try again.")
+            return
+        # Coming back from the question, keep the focus here rather than at the top.
+        self.focus_target = self.steam_button
+        if steam.steam_running():
+            self.app.confirm(
+                "Restart Steam?",
+                "Steam only reads its library when it starts, so romm-sync closes Steam, adds "
+                "itself, and starts Steam again. Close any running game first.",
+                "Restart Steam and add",
+                self._do_add_to_steam,
+            )
+        else:
+            self._do_add_to_steam()
+
+    def _do_add_to_steam(self) -> None:
+        from romm_sync.gui import artwork
+
+        try:
+            images = artwork.render_all(paths.data_dir() / "steam")
+        except OSError:
+            log.warning("could not draw the Steam artwork", exc_info=True)
+            images = {}
+        app, btn = self.app, self.steam_button
+        btn.setEnabled(False)
+        btn.setText("Adding to Steam…")
+
+        def finish(text: str, ms: int) -> None:
+            app.toast(text, ms)
+            try:
+                btn.setText("Add again")
+                btn.setEnabled(True)
+            except RuntimeError:  # the page was rebuilt meanwhile
+                pass
+
+        run_async(
+            lambda: steam.add_to_steam(
+                icon=images.get("_icon"),
+                artwork=artwork.installer(images) if images else None,
+            ),
+            lambda _appid: finish("romm-sync is in your Steam library.", 4000),
+            lambda e: finish(str(e) if isinstance(e, steam.SteamError) else f"Could not add to Steam: {e}", 7000),
+        )
 
     def _choices(self, values, current, key, names=None) -> QComboBox:
         box = QComboBox()

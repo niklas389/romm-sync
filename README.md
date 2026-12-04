@@ -104,9 +104,16 @@ If one shortcut starts Eglantine itself rather than a specific game, use
 
 ### The app in Game Mode
 
-To manage games from Game Mode as well, add the AppImage itself to Steam as a
-non-Steam game, in Desktop Mode. In Game Mode it opens full screen with large
-controls. Navigation:
+To manage games from Game Mode as well, open the app once in Desktop Mode and
+choose **Settings → Steam → Add to Steam** (or run `add-to-steam`). It adds
+romm-sync to your Steam library as a non-Steam game, with its own library
+artwork. Steam only reads its library when it starts, so romm-sync asks
+first, then closes Steam, adds itself and starts Steam again. That is why
+this works from Desktop Mode only; in Game Mode the button explains this
+instead. After moving the AppImage, add it again (the old entry stays and
+can be removed in Steam).
+
+In Game Mode the app opens full screen with large controls. Navigation:
 
 | Control | Action |
 |---|---|
@@ -143,6 +150,7 @@ the app.
 | `backups ID`, `restore ID [file]` | list or restore local backups |
 | `set --policy newest\|local\|server` | how conflicts are settled when nobody can be asked |
 | `gui [--big]` | open the app (`--big`: full screen, large controls) |
+| `add-to-steam [--yes]` | add the app to Steam as a non-Steam game (restarts Steam) |
 
 ## Files
 
@@ -156,6 +164,8 @@ that device's ID and paths.
 | Backups | `~/.local/share/romm-sync/backups/<mapping>/` |
 | Log | `~/.local/state/romm-sync/romm-sync.log` |
 | Cover cache | `~/.cache/romm-sync/covers/` |
+| Steam artwork | `~/.local/share/romm-sync/steam/`, copied into Steam's `userdata/<account>/config/grid/` |
+| Steam shortcuts backup | `userdata/<account>/config/shortcuts.vdf.romm-sync-backup`, written before each change |
 
 ## Known limitations
 
