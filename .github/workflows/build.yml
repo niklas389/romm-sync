@@ -41,6 +41,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not a version tag. Use v1.2.3 or v1.2.3-beta.1."
+            exit 1
+          fi
           sed -i "s/^__version__ = .*/__version__ = \"$version\"/" romm_sync/__init__.py
           grep -n __version__ romm_sync/__init__.py
       - name: Build
@@ -68,8 +72,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # A tag with a suffix (v0.2.0-beta.1) is published as a pre-release.
+        # If the release was already made on GitHub's website, the files are added to it.
         run: |
-          pre=()
-          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" romm-sync-x86_64.AppImage romm-sync-x86_64.AppImage.sha256 \
-            --repo "$GITHUB_REPOSITORY" --generate-notes "${pre[@]}"
+          files=(romm-sync-x86_64.AppImage romm-sync-x86_64.AppImage.sha256)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            pre=()
+            case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" --generate-notes "${pre[@]}"
+          fi
