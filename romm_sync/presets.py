@@ -24,6 +24,7 @@ class Preset:
     search_term: str  # to find the game in RomM
     paths: tuple[str, ...]  # candidates, first existing wins
     note: str = ""
+    exclude: tuple[str, ...] = ()
 
     def default_path(self) -> Optional[str]:
         for p in self.paths:
@@ -64,7 +65,11 @@ PRESETS: dict[str, Preset] = {
             slot="recompia",
             search_term="Pokopia",
             paths=(),
-            note="Saves are in save/ inside the Recompia game folder; set the path yourself.",
+            note=(
+                "Pick the save/ folder inside your Recompia game folder (Settings > Saves >"
+                " Save folder). It includes save/account, so both devices share one account."
+            ),
+            exclude=(".tmp-*",),  # Recompia's half-written files
         ),
     ]
 }

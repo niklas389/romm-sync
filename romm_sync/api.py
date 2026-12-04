@@ -97,6 +97,7 @@ class RommClient:
         auth: bool = True,
         raw: bool = False,
         timeout: Optional[float] = None,
+        absolute: bool = False,
     ) -> Any:
         headers = {
             "Accept": "application/json",
@@ -110,9 +111,8 @@ class RommClient:
             headers["Content-Type"] = content_type
         if auth and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        req = urllib.request.Request(
-            self._url(path, params), data=data, method=method, headers=headers
-        )
+        url = self.server_url + path if absolute else self._url(path, params)
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(
                 req, timeout=timeout or self.timeout, context=self._ctx
@@ -222,6 +222,12 @@ class RommClient:
             },
         )
         return page.get("items", []) if isinstance(page, dict) else page
+
+    def fetch_asset(self, path: str) -> bytes:
+        """A server resource such as a cover (`path_cover_small`)."""
+        if not path.startswith("/"):
+            raise ValueError("asset path must start with /")
+        return self.request("GET", path, raw=True, absolute=True)
 
     def get_platforms(self) -> list[dict]:
         return self.request("GET", "/platforms")

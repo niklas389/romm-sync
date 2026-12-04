@@ -241,7 +241,7 @@ def cmd_map_add(a, cfg: Config) -> int:
         name=a.name or (preset.name if preset else f"{title} ({emulator})"),
         rom_name=title,
         platform=rom.get("platform_slug") or "",
-        exclude=a.exclude or [],
+        exclude=list(preset.exclude if preset else ()) + (a.exclude or []),
     )
     try:
         cfg.add(mapping, replace=a.replace)
@@ -371,21 +371,22 @@ def cmd_run(a, cfg: Config) -> int:
     if not command:
         raise CliError("give the game command after --, e.g. `run botw -- %command%`")
     mappings = _select(cfg, a.ids)
-    ui = None
-    if not a.no_gui:
-        try:
-            from romm_sync.gui.wrapper import make_wrapper_ui  # optional (PySide6)
-
-            ui = make_wrapper_ui(cfg)
-        except ImportError:
-            ui = None
-    ui = ui or ConsoleUI(cfg)
     try:
         client = client_for(cfg)
     except CliError as e:
         out(f"romm-sync: {e}; starting the game without syncing")
         return _exec(command)
-    return run_wrapped(SyncEngine(cfg, client), mappings, command, ui)
+    engine = SyncEngine(cfg, client)
+    if not a.no_gui:
+        try:
+            from romm_sync.gui.wrapper import run_with_gui  # optional (PySide6)
+        except ImportError:
+            run_with_gui = None
+        if run_with_gui is not None:
+            code = run_with_gui(cfg, engine, mappings, command)
+            if code is not None:
+                return code
+    return run_wrapped(engine, mappings, command, ConsoleUI(cfg))
 
 
 def _exec(command: list[str]) -> int:

@@ -43,6 +43,7 @@ class Mapping:
     platform: str = ""
     exclude: list[str] = field(default_factory=list)
     enabled: bool = True
+    cover: str = ""  # RomM cover path, for the GUI
 
     @property
     def folder(self) -> Path:

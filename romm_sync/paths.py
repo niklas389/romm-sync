@@ -39,6 +39,14 @@ def state_dir() -> Path:
     return _xdg("XDG_STATE_HOME", ".local/state") / APP
 
 
+def cache_dir() -> Path:
+    """Covers and other things that can be fetched again."""
+    home = os.environ.get("ROMM_SYNC_HOME")
+    if home:
+        return Path(home) / "cache"
+    return _xdg("XDG_CACHE_HOME", ".cache") / APP
+
+
 def expand(path: str) -> Path:
     """Expand ~ and $VARS in a user-supplied path."""
     return Path(os.path.expandvars(os.path.expanduser(path)))
