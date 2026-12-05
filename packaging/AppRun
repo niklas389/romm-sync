@@ -2,4 +2,27 @@
 # romm-sync AppImage entry point. It does not change the environment: when used
 # as a Steam launch wrapper, the game inherits it unchanged.
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/python/bin/python3" -I -m romm_sync "$@"
+PY="$HERE/usr/python/bin/python3"
+
+# As a launch wrapper (`run`), romm-sync runs from a copy outside the AppImage.
+# An AppImage is served by a helper process; when Steam stops a game it stops
+# that helper too, and romm-sync, still finishing the sync, would crash (SIGBUS)
+# the next time it needs a file of its own. The copy is made once per version,
+# in ~/.cache/romm-sync/runtime; copies unused for two days are removed.
+if [ "$1" = "run" ] && [ -n "$APPIMAGE" ] && [ -z "$ROMM_SYNC_NO_COPY" ]; then
+  base="${XDG_CACHE_HOME:-$HOME/.cache}/romm-sync/runtime"
+  key="$(stat -c '%s-%Y' "$APPIMAGE" 2>/dev/null)"
+  if [ -n "$key" ]; then
+    dir="$base/$key"
+    if [ ! -x "$dir/usr/python/bin/python3" ] && mkdir -p "$base"; then
+      tmp="$(mktemp -d "$base/.new-XXXXXX")" &&
+        { { cp -a "$HERE/usr" "$tmp/" && mv -T "$tmp" "$dir"; } 2>/dev/null || rm -rf "$tmp"; }
+    fi
+    if [ -x "$dir/usr/python/bin/python3" ]; then
+      touch "$dir"
+      find "$base" -mindepth 1 -maxdepth 1 ! -name "$key" -mtime +2 -exec rm -rf {} + 2>/dev/null
+      PY="$dir/usr/python/bin/python3"
+    fi
+  fi
+fi
+exec "$PY" -I -m romm_sync "$@"
