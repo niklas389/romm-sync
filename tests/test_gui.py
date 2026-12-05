@@ -112,6 +112,44 @@ class NavigationTests(unittest.TestCase):
         touch_scroll(area, big=True)
         self.assertTrue(QScroller.hasScroller(area.viewport()))
 
+    def test_dragging_a_list_does_not_open_what_the_finger_started_on(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QScrollArea
+        from romm_sync.gui.widgets import ChoiceCard, touch_scroll
+
+        area = QScrollArea()
+        inner = QWidget()
+        v = QVBoxLayout(inner)
+        card = ChoiceCard()
+        card.setMinimumHeight(120)
+        button = QPushButton("b")
+        v.addWidget(card)
+        v.addWidget(button)
+        area.setWidget(inner)
+        area.setWidgetResizable(True)
+        touch_scroll(area)
+        opened = []
+        card.activated.connect(lambda: opened.append("card"))
+        button.clicked.connect(lambda: opened.append("button"))
+        area.resize(300, 300)
+        area.show()
+        self.settle()
+
+        def tap(w, move=0):
+            start = QPoint(20, 20)
+            QTest.mousePress(w, Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseRelease(w, Qt.MouseButton.LeftButton, pos=start + QPoint(0, move))
+            self.settle()
+
+        tap(card, move=60)  # scrolled: nothing opens
+        tap(button, move=60)
+        self.assertEqual(opened, [])
+        self.assertFalse(button.isDown())
+        tap(card)  # a tap still opens
+        tap(button, move=3)  # a slightly shaky tap too
+        self.assertEqual(opened, ["card", "button"])
+        area.close()
+
     def test_gamepad_buttons_map_to_keys(self):
         from romm_sync.gui import navigation as nav
 

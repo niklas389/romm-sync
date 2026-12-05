@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import weakref
 from typing import Callable, Optional
 
 from PySide6.QtCore import (
     QEvent,
     QEasingCurve,
     QObject,
+    QPointF,
     QPropertyAnimation,
     QRectF,
     QRunnable,
@@ -17,7 +19,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QLinearGradient, QMouseEvent, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -150,6 +152,12 @@ class ChoiceCard(QFrame):
             self.activated.emit()
             return
         super().keyPressEvent(e)
+
+    def mousePressEvent(self, e):  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton:
+            e.accept()  # the release comes back here
+            return
+        super().mousePressEvent(e)
 
     def mouseReleaseEvent(self, e):  # noqa: N802
         if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
@@ -563,12 +571,100 @@ def back_button(on_click: Callable, text: str = "Back") -> QPushButton:
     return button(f"‹  {text}", "ghost", on_click)
 
 
+class _TapGuard(QObject):
+    """Tell a tap from a scroll in touch-scrolled areas.
+
+    A finger that scrolls a list still sends a press and a release to the card
+    or button it started on, and as that widget moves along with the finger,
+    the release lands inside it: a click. Here a release counts only when the
+    finger stayed in place and the list was not moving; otherwise the widget
+    gets a release outside itself, which cancels the click."""
+
+    def __init__(self, parent: QObject):
+        super().__init__(parent)
+        self.viewports: "weakref.WeakSet[QWidget]" = weakref.WeakSet()
+        self.press = None  # (widget, global position, cancelled)
+        self.sending = False
+
+    def _viewport(self, w: QWidget) -> Optional[QWidget]:
+        while w is not None:
+            if w in self.viewports:
+                return w
+            w = w.parentWidget()
+        return None
+
+    @staticmethod
+    def _moving(viewport: QWidget) -> bool:
+        from PySide6.QtWidgets import QScroller
+
+        if not QScroller.hasScroller(viewport):
+            return False
+        return QScroller.scroller(viewport).state() in (
+            QScroller.State.Dragging,
+            QScroller.State.Scrolling,
+        )
+
+    @staticmethod
+    def slop() -> int:
+        return max(QApplication.styleHints().startDragDistance() * 2, 20)
+
+    def _same_press(self, obj: QWidget, e) -> bool:
+        """The press is the one recorded, passed on to a parent of its widget."""
+        if self.press is None or self.press[1] != e.globalPosition():
+            return False
+        return obj is self.press[0] or obj.isAncestorOf(self.press[0])
+
+    def eventFilter(self, obj, e):  # noqa: N802
+        if self.sending or not isinstance(obj, QWidget):
+            return False
+        t = e.type()
+        if t == QEvent.Type.MouseButtonPress and e.button() == Qt.MouseButton.LeftButton:
+            vp = self._viewport(obj)
+            if vp is None:
+                self.press = None
+            elif not self._same_press(obj, e):
+                # A touch during a fling stops the list; it is not a tap.
+                self.press = (obj, e.globalPosition(), self._moving(vp))
+        elif t == QEvent.Type.MouseButtonRelease and e.button() == Qt.MouseButton.LeftButton:
+            press, self.press = self.press, None
+            if press is None or press[0] is not obj:
+                return False
+            _w, start, cancelled = press
+            moved = (e.globalPosition() - start).manhattanLength() > self.slop()
+            vp = self._viewport(obj)
+            if cancelled or moved or (vp is not None and self._moving(vp)):
+                outside = QPointF(-100000.0, -100000.0)
+                release = QMouseEvent(
+                    QEvent.Type.MouseButtonRelease, outside, outside,
+                    e.button(), e.buttons(), e.modifiers(),
+                )
+                self.sending = True
+                try:
+                    QApplication.sendEvent(obj, release)
+                finally:
+                    self.sending = False
+                return True
+        return False
+
+
+def _tap_guard() -> _TapGuard:
+    app = QApplication.instance()
+    guard = getattr(app, "_romm_tap_guard", None)
+    if guard is None:
+        guard = _TapGuard(app)
+        app.installEventFilter(guard)
+        app._romm_tap_guard = guard
+    return guard
+
+
 def touch_scroll(area: QWidget, big: bool = False) -> None:
     """Scroll by dragging with a finger; in big mode (Game Mode) also by dragging
-    with the left button, which is how some touch screens arrive there."""
+    with the left button, which is how some touch screens arrive there. A drag
+    never clicks what it started on (see _TapGuard)."""
     from PySide6.QtWidgets import QAbstractScrollArea, QScroller, QScrollerProperties
 
     viewport = area.viewport() if isinstance(area, QAbstractScrollArea) else area
+    _tap_guard().viewports.add(viewport)
     QScroller.grabGesture(viewport, QScroller.ScrollerGestureType.TouchGesture)
     if big:
         QScroller.grabGesture(viewport, QScroller.ScrollerGestureType.LeftMouseButtonGesture)
