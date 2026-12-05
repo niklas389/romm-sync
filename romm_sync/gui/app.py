@@ -57,6 +57,11 @@ from romm_sync.gui.wrapper import ensure_app, has_display
 
 log = logging.getLogger("romm_sync")
 
+LEGACY_PROFILE_NOTE = (
+    "In the old all-zero profile (from Yuzu). Check that Eglantine loads this save; "
+    "if it starts the game fresh, move the folder into your current profile first."
+)
+
 UPDATE_CHANNELS = [
     (update.STABLE, "Stable releases"),
     (update.PRERELEASE, "Stable releases and pre-releases"),
@@ -826,6 +831,8 @@ class AddPage(Page):
             name = label("Looking up…", "h3")
             text.addWidget(name)
             text.addWidget(label(f"{f.title_id} · {f.tilde_path}", "mono", wrap=True))
+            if f.legacy_profile:
+                text.addWidget(label(LEGACY_PROFILE_NOTE, "faint", wrap=True))
             h.addLayout(text, 1)
             act = button("Choose game", None)
             h.addWidget(act)
