@@ -112,6 +112,16 @@ class ShortcutsTest(unittest.TestCase):
         shortcuts.install_artwork(grid, 42, {"p": art})
         self.assertEqual((grid / "42p.png").read_bytes(), b"chosen in Steam")
 
+    def test_sync_only_games_get_no_shortcut_and_lose_theirs(self):
+        self.cfg.mappings[1].steam_shortcut = False  # no game file: no complaint
+        self.cfg.mappings[0].steam_shortcut = False  # had a shortcut: removed
+        items = {p.mapping_id: p for p in shortcuts.plan(self.cfg, self.existing(), SELF)}
+        self.assertNotIn("mkw-egl", items)
+        self.assertEqual(items["mkw"].action, shortcuts.REMOVE)
+        shortcuts.write(self.steam_cfg, list(items.values()))
+        names = {e["AppName"] for e in steam._shortcuts(self.steam_cfg)["shortcuts"].values()}
+        self.assertEqual(names, {"Some game", "Animal Crossing: New Horizons"})
+
     def test_eglantine_without_rom_folder_explains(self):
         self.cfg.rom_dirs = []
         launch = games.launch_for(self.cfg, self.cfg.mappings[2])

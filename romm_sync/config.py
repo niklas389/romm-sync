@@ -48,6 +48,7 @@ class Mapping:
     logo: str = ""  # RomM logo path (ScreenScraper / ES-DE)
     media_checked: bool = False  # the media above were looked up in RomM
     game_exe: str = ""  # the game's program, for its Steam shortcut (PC ports, other games)
+    steam_shortcut: bool = True  # False: sync only, the game gets no Steam shortcut on this device
 
     @property
     def folder(self) -> Path:

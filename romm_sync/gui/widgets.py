@@ -78,9 +78,13 @@ class _Job(QRunnable):
         try:
             result = self.fn()
         except Exception as e:  # handed to the UI thread
-            self.signals.failed.emit(e)
+            signal, value = self.signals.failed, e
         else:
-            self.signals.done.emit(result)
+            signal, value = self.signals.done, result
+        try:
+            signal.emit(value)
+        except RuntimeError:
+            pass  # the page that asked was closed or rebuilt meanwhile
 
 
 _alive: set[_Signals] = set()

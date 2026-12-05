@@ -593,10 +593,26 @@ class GamePage(Page):
         col.addSpacing(m.px(14))
         col.addWidget(label("Starts from Steam with", "h3"))
         launch = games.launch_for(self.app.cfg, mapping)
-        if mapping.emulator == presets.EGLANTINE:
+        shortcut_row = QHBoxLayout()
+        shortcut_row.addWidget(
+            label(
+                "Sync only: this game gets no Steam shortcut on this device. Its save still syncs."
+                if not mapping.steam_shortcut
+                else "A Steam shortcut, added by Settings → Steam library.",
+                "muted",
+                wrap=True,
+            ),
+            1,
+        )
+        shortcut_row.addWidget(
+            button("Add to Steam library" if not mapping.steam_shortcut else "Sync only", None,
+                   self.toggle_shortcut)
+        )
+        col.addLayout(shortcut_row)
+        if mapping.steam_shortcut and mapping.emulator == presets.EGLANTINE:
             what = (launch.args[-1] if launch.args else "") or launch.problem
             col.addWidget(label(what, "mono" if launch.args else "faint", wrap=True))
-        else:
+        elif mapping.steam_shortcut:
             prog_row = QHBoxLayout()
             prog_row.addWidget(label(launch.exe or launch.problem, "mono" if launch.exe else "faint", wrap=True), 1)
             prog_row.addWidget(button("Choose program…", None, self.choose_program))
@@ -685,6 +701,19 @@ class GamePage(Page):
         self.sync_btn.setEnabled(False)
         mapping = self.mapping
         self.app.sync_mappings([mapping], lambda _r: self.show_mapping(mapping))
+
+    def toggle_shortcut(self) -> None:
+        mp = self.mapping
+        if mp is None:
+            return
+        mp.steam_shortcut = not mp.steam_shortcut
+        self.app.cfg.save()
+        self.app.toast(
+            "Update the Steam library in Settings to add its shortcut."
+            if mp.steam_shortcut
+            else "Sync only. Update the Steam library in Settings to remove its shortcut, if it has one."
+        )
+        self.show_mapping(mp)
 
     def choose_program(self) -> None:
         mp = self.mapping
@@ -1345,6 +1374,8 @@ class SettingsPage(Page):
                 parts.append(f"{n[key]} {'game' if n[key] == 1 else 'games'} {text}")
         self.steam_summary.setText(" · ".join(parts) if parts else "No games yet.")
         problems = [f"{p.name}: {p.problem}" for p in items if p.problem]
+        if problems:
+            problems.append("A game you only sync on this device: open it and choose Sync only.")
         self.steam_problems.setText("\n".join(problems))
         self.steam_problems.setVisible(bool(problems))
 
