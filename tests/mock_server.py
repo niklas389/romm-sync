@@ -211,6 +211,10 @@ class Handler(BaseHTTPRequestHandler):
                 items = [r for r in st.roms.values() if term in (r["name"] + r["fs_name"]).lower()]
             return self._send(200, {"items": items, "total": len(items), "limit": 50, "offset": 0})
 
+        if method == "GET" and path.startswith("/api/roms/") and path[len("/api/roms/"):].isdigit():
+            rom = st.roms.get(int(path[len("/api/roms/"):]))
+            return self._send(200, rom) if rom else self._err(404, "no rom")
+
         if method == "POST" and path == "/api/sync/negotiate":
             b = self._json()
             dev = b.get("device_id") or st.tokens[tok]
