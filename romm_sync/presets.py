@@ -115,6 +115,11 @@ class FoundSave:
     root: Path
 
     @property
+    def legacy_profile(self) -> bool:
+        """Saved under the all-zero profile, as old Yuzu versions did."""
+        return self.user_id.strip("0") == ""
+
+    @property
     def tilde_path(self) -> str:
         home = str(Path.home())
         s = str(self.path)
@@ -122,18 +127,25 @@ class FoundSave:
 
 
 def find_eglantine_saves() -> list[FoundSave]:
+    """Game save folders in every Eglantine profile.
+
+    The all-zero profile is included: old Yuzu versions saved games there, and
+    such saves come along when an install is migrated (Yuzu -> Eden ->
+    Eglantine). System saves live in nand/system/save, not here. When a game
+    has a save in a real profile too, that one is used and the old copy is left
+    out, so one game never gets two mappings.
+    """
     found = []
     for root in eglantine_roots():
         base = root / SAVE_SUBPATH
         for user in sorted(base.iterdir()):
             if not (user.is_dir() and _USER_ID.match(user.name)):
                 continue
-            if user.name.strip("0") == "":
-                continue  # the system user folder holds no game saves
             for title in sorted(user.iterdir()):
                 if title.is_dir() and _TITLE_ID.match(title.name) and any(title.iterdir()):
                     found.append(FoundSave(title.name.upper(), user.name, title, root))
-    return found
+    in_real_profile = {(f.root, f.title_id) for f in found if not f.legacy_profile}
+    return [f for f in found if not (f.legacy_profile and (f.root, f.title_id) in in_real_profile)]
 
 
 SWITCH_SLUGS = {"switch", "switch-2", "switch2", "nintendo-switch", "nintendo-switch-2"}

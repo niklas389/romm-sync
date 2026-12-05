@@ -312,6 +312,8 @@ def cmd_suggest(a, cfg: Config) -> int:
     added = 0
     for found, roms in suggest_eglantine(client, cfg):
         label = f"{found.title_id} ({found.tilde_path})"
+        if found.legacy_profile:
+            label += "\n  note: old all-zero profile (from Yuzu); check that Eglantine loads this save"
         if len(roms) == 1:
             rom = roms[0]
             title = rom.get("name") or rom.get("fs_name")
