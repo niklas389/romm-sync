@@ -47,6 +47,7 @@ class Mapping:
     backdrop: str = ""  # RomM background art / screenshot path
     logo: str = ""  # RomM logo path (ScreenScraper / ES-DE)
     media_checked: bool = False  # the media above were looked up in RomM
+    game_exe: str = ""  # the game's program, for its Steam shortcut (PC ports, other games)
 
     @property
     def folder(self) -> Path:
@@ -79,6 +80,8 @@ class Config:
     update_check: bool = True  # look for a new release when the app opens
     update_channel: str = "stable"  # or "prerelease"
     update_skipped: str = ""  # a version the user chose to skip
+    eglantine_exe: str = ""  # Eglantine's program, for Steam shortcuts (found if empty)
+    rom_dirs: list[str] = field(default_factory=list)  # where Switch game files are
     mappings: list[Mapping] = field(default_factory=list)
 
     # -- mappings ---------------------------------------------------------

@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from romm_sync import __version__, archive, auth, media, paths, presets, steam, update
+from romm_sync import __version__, archive, auth, games, media, paths, presets, shortcuts, steam, update
+from romm_sync.cli import self_command
 from romm_sync import config as cfgmod
 from romm_sync.api import ApiError, OfflineError, RommClient
 from romm_sync.config import Config, Mapping, SyncState
@@ -583,9 +584,26 @@ class GamePage(Page):
         )
 
         col.addSpacing(m.px(14))
+        col.addWidget(label("Starts from Steam with", "h3"))
+        launch = games.launch_for(self.app.cfg, mapping)
+        if mapping.emulator == presets.EGLANTINE:
+            what = (launch.args[-1] if launch.args else "") or launch.problem
+            col.addWidget(label(what, "mono" if launch.args else "faint", wrap=True))
+        else:
+            prog_row = QHBoxLayout()
+            prog_row.addWidget(label(launch.exe or launch.problem, "mono" if launch.exe else "faint", wrap=True), 1)
+            prog_row.addWidget(button("Choose program…", None, self.choose_program))
+            col.addLayout(prog_row)
+
+        col.addSpacing(m.px(14))
         col.addWidget(label("Steam launch options", "h3"))
         col.addWidget(
-            label("Paste this into the game's shortcut: Properties → Launch Options.", "muted", wrap=True)
+            label(
+                "Settings → Steam library adds this game to Steam for you. For a shortcut you set up "
+                "yourself, paste this into its Properties → Launch Options.",
+                "muted",
+                wrap=True,
+            )
         )
         line = launch_line(mapping.id)
         lo_row = QHBoxLayout()
@@ -660,6 +678,19 @@ class GamePage(Page):
         mapping = self.mapping
         self.app.sync_mappings([mapping], lambda _r: self.show_mapping(mapping))
 
+    def choose_program(self) -> None:
+        mp = self.mapping
+        if mp is None:
+            return
+        current = games.launch_for(self.app.cfg, mp).exe
+        start = str(Path(current).parent) if current else str(Path.home() / "Applications")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the game's program", start)
+        if path:
+            mp.game_exe = path
+            self.app.cfg.save()
+            self.app.toast("Saved. Update the Steam library in Settings to use it.")
+            self.show_mapping(mp)
+
     def change_folder(self) -> None:
         if not self.mapping:
             return
@@ -681,7 +712,9 @@ class GamePage(Page):
         mp = self.mapping
         self.app.confirm(
             f"Remove {mp.rom_name or mp.title} ({slot_label(mp.slot)})?",
-            "Saves on RomM and on this device stay as they are; only the link is removed.",
+            "Saves on RomM and on this device stay as they are; only the link is removed. Its Steam "
+            "shortcut goes the next time you update the Steam library (Settings); until then it "
+            "starts the game without syncing.",
             "Remove",
             lambda: (self.app.cfg.mappings.remove(mp), self.app.cfg.save(), self.app.go("library")),
         )
@@ -1203,94 +1236,169 @@ class SettingsPage(Page):
         self.focus_target = btn
         self.app.check_updates(manual=True, finished=reset)
 
-    # -- Steam --
+    # -- Steam library --
 
     def _steam_card(self) -> Card:
-        m = self.m
+        m, cfg = self.m, self.app.cfg
         card = Card()
         c = QVBoxLayout(card)
         c.setContentsMargins(m.px(24), m.px(20), m.px(24), m.px(20))
         c.setSpacing(m.px(8))
         head = QHBoxLayout()
-        head.addWidget(label("Steam", "h2"))
+        head.addWidget(label("Steam library", "h2"))
         head.addStretch(1)
-        added = steam.is_added()
-        if added:
-            head.addWidget(Pill("in_sync", "In your library"))
         c.addLayout(head)
+        c.addWidget(
+            label(
+                "romm-sync adds itself and every synced game to Steam, with artwork from RomM, and "
+                "keeps them up to date. Games started there sync before and after you play. "
+                "Shortcuts you made with romm-sync launch options are taken over; others are left alone.",
+                "muted",
+                wrap=True,
+            )
+        )
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(m.px(12))
+        grid.setVerticalSpacing(m.px(8))
+        egl = games.eglantine_program(cfg)
+        grid.addWidget(label("Eglantine", "h3"), 0, 0)
+        grid.addWidget(label(str(egl) if egl else "Not found", "mono" if egl else "faint", wrap=True), 0, 1)
+        egl_buttons = QHBoxLayout()
+        egl_buttons.addWidget(button("Choose…", None, self._choose_eglantine))
+        egl_buttons.addStretch(1)
+        grid.addLayout(egl_buttons, 0, 2)
+        grid.addWidget(label("Game files", "h3"), 1, 0)
+        dirs = "\n".join(cfg.rom_dirs) if cfg.rom_dirs else "No folder yet: Eglantine games need one."
+        grid.addWidget(label(dirs, "mono" if cfg.rom_dirs else "faint", wrap=True), 1, 1)
+        folder_buttons = QHBoxLayout()
+        folder_buttons.addWidget(button("Add folder…", None, self._add_rom_dir))
+        if cfg.rom_dirs:
+            folder_buttons.addWidget(button("Clear", "ghost", self._clear_rom_dirs))
+        folder_buttons.addStretch(1)
+        grid.addLayout(folder_buttons, 1, 2)
+        grid.setColumnStretch(1, 1)
+        c.addLayout(grid)
+
+        self.steam_summary = label("Checking…", "muted", wrap=True)
+        c.addWidget(self.steam_summary)
+        self.steam_problems = label("", "faint", wrap=True)
+        self.steam_problems.hide()
+        c.addWidget(self.steam_problems)
+
         locked = steam.in_game_mode() and steam.steam_running()
         if locked:
-            text = (
-                "romm-sync is in your Steam library."
-                if added
-                else "To open romm-sync from Game Mode, add it to Steam once from Desktop Mode: "
-                "Steam has to restart for that, which it cannot do inside Game Mode."
-            )
-        elif added:
-            text = (
-                "romm-sync is in your Steam library, so you can open it from Game Mode. "
-                "Add it again after moving the AppImage, or to restore its artwork."
-            )
-        else:
-            text = (
-                "Adds romm-sync to your Steam library as a non-Steam game, with artwork, "
-                "so you can open it from Game Mode and Big Picture."
-            )
-        c.addWidget(label(text, "muted", wrap=True))
-        if not locked:
-            row = QHBoxLayout()
-            self.steam_button = button("Add again" if added else "Add to Steam", None if added else "primary",
-                                       self.add_to_steam)
-            row.addWidget(self.steam_button)
-            row.addStretch(1)
-            c.addLayout(row)
+            c.addWidget(label("Steam restarts for this, which it cannot do inside Game Mode: "
+                              "update the library from Desktop Mode.", "faint", wrap=True))
+        row = QHBoxLayout()
+        self.steam_button = button("Update Steam library", "primary", self.update_steam)
+        self.steam_button.setEnabled(not locked)
+        row.addWidget(self.steam_button)
+        row.addStretch(1)
+        c.addLayout(row)
+        run_async(self._steam_plan, self._show_steam_plan, lambda e: self.steam_summary.setText(str(e)),
+                  context=self)
         return card
 
-    def add_to_steam(self) -> None:
+    def _steam_plan(self):
+        root = steam.read_shortcuts()
+        if root is None:
+            return None
+        return shortcuts.plan(self.app.cfg, root, self_command()), steam.is_added()
+
+    def _show_steam_plan(self, result) -> None:
+        if result is None:
+            self.steam_summary.setText("Steam was not found. Start Steam once and sign in.")
+            self.steam_button.setEnabled(False)
+            return
+        items, app_added = result
+        n = shortcuts.summary(items)
+        parts = []
+        if not app_added:
+            parts.append("romm-sync itself will be added")
+        for key, text in ((shortcuts.ADD, "to add"), (shortcuts.UPDATE, "to update"),
+                          (shortcuts.REMOVE, "to remove"), (shortcuts.KEEP, "up to date")):
+            if n[key]:
+                parts.append(f"{n[key]} {'game' if n[key] == 1 else 'games'} {text}")
+        self.steam_summary.setText(" · ".join(parts) if parts else "No games yet.")
+        problems = [f"{p.name}: {p.problem}" for p in items if p.problem]
+        self.steam_problems.setText("\n".join(problems))
+        self.steam_problems.setVisible(bool(problems))
+
+    def _choose_eglantine(self) -> None:
+        start = str(Path.home() / "Applications")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose Eglantine", start)
+        if path:
+            self._set("eglantine_exe", path)
+            self.app.go("settings")
+
+    def _add_rom_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Choose a folder with Switch game files", str(Path.home()))
+        if path and path not in self.app.cfg.rom_dirs:
+            self.app.cfg.rom_dirs.append(path)
+            self.app.cfg.save()
+            self.app.go("settings")
+
+    def _clear_rom_dirs(self) -> None:
+        self.app.cfg.rom_dirs = []
+        self.app.cfg.save()
+        self.app.go("settings")
+
+    def update_steam(self) -> None:
+        self.focus_target = self.steam_button
         if steam.user_config_dir() is None:
             self.app.toast("Steam was not found. Start Steam once and sign in, then try again.")
             return
-        # Coming back from the question, keep the focus here rather than at the top.
-        self.focus_target = self.steam_button
         if steam.steam_running():
             self.app.confirm(
                 "Restart Steam?",
-                "Steam only reads its library when it starts, so romm-sync closes Steam, adds "
-                "itself, and starts Steam again. Close any running game first.",
-                "Restart Steam and add",
-                self._do_add_to_steam,
+                "Steam only reads its library when it starts, so romm-sync closes Steam, updates "
+                "the library, and starts Steam again. Close any running game first.",
+                "Restart Steam and update",
+                self._do_update_steam,
             )
         else:
-            self._do_add_to_steam()
+            self._do_update_steam()
 
-    def _do_add_to_steam(self) -> None:
-        from romm_sync.gui import artwork
+    def _do_update_steam(self) -> None:
+        from romm_sync.gui import steam_library
 
-        try:
-            images = artwork.render_all(paths.data_dir() / "steam")
-        except OSError:
-            log.warning("could not draw the Steam artwork", exc_info=True)
-            images = {}
-        app, btn = self.app, self.steam_button
+        app, btn, cfg = self.app, self.steam_button, self.app.cfg
+        client = app.client
         btn.setEnabled(False)
-        btn.setText("Adding to Steam…")
+        btn.setText("Getting artwork…")
 
-        def finish(text: str, ms: int) -> None:
+        def finish(text: str, ms: int = 5000) -> None:
             app.toast(text, ms)
             try:
-                btn.setText("Add again")
+                btn.setText("Update Steam library")
                 btn.setEnabled(True)
+                run_async(self._steam_plan, self._show_steam_plan, lambda _e: None, context=self)
             except RuntimeError:  # the page was rebuilt meanwhile
                 pass
 
-        run_async(
-            lambda: steam.add_to_steam(
-                icon=images.get("_icon"),
-                artwork=artwork.installer(images) if images else None,
-            ),
-            lambda _appid: finish("romm-sync is in your Steam library.", 4000),
-            lambda e: finish(str(e) if isinstance(e, steam.SteamError) else f"Could not add to Steam: {e}", 7000),
-        )
+        def failed(e) -> None:
+            finish(str(e) if isinstance(e, steam.SteamError) else f"Could not update Steam: {e}", 7000)
+
+        def fetched(media_by_game) -> None:
+            game_art = steam_library.compose(cfg, media_by_game)
+            app_art = steam_library.app_images()
+            try:
+                btn.setText("Updating Steam…")
+            except RuntimeError:
+                pass
+            run_async(lambda: steam_library.apply(cfg, self_command(), game_art, app_art), done, failed)
+
+        def done(items) -> None:
+            n = shortcuts.summary(items)
+            changed = n[shortcuts.ADD] + n[shortcuts.UPDATE] + n[shortcuts.REMOVE]
+            skipped = n[shortcuts.SKIP]
+            text = "Steam library updated." if changed or n[shortcuts.KEEP] else "Steam library checked."
+            if skipped:
+                text += f" {skipped} {'game' if skipped == 1 else 'games'} could not be added (see Settings)."
+            finish(text)
+
+        run_async(lambda: steam_library.fetch_media(client, cfg), fetched, failed)
 
     def _choices(self, values, current, key, names=None) -> QComboBox:
         box = QComboBox()
@@ -1766,7 +1874,7 @@ class MainWindow(QWidget):
             (on_error or self.toast)(str(e))
             return False
         self.cfg.save()
-        self.toast(f"Added {mp.rom_name or mp.title}. Copy its Steam launch options from the game page.")
+        self.toast(f"Added {mp.rom_name or mp.title}. Update the Steam library in Settings to add it to Steam.")
         self._fill_missing_covers()
         return True
 
