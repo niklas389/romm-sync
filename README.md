@@ -88,7 +88,8 @@ delay a game. Update both devices, so that they run the same version.
    - *PC port*: Savage Wind, mkw-recomp or Recompia. Pick the RomM game and
      check the folder.
    - *Other folder*: any game or emulator.
-4. On each game's page, choose **Copy** next to *Steam launch options*.
+4. In *Settings → Steam library*, add your Eglantine game folder and choose
+   **Update Steam library**.
 
 Do this on each device. The mappings belong to each device, because the save
 paths and Eglantine profile IDs differ.
@@ -99,10 +100,42 @@ paths and Eglantine profile IDs differ.
 | mkw-recomp | `~/.local/share/mkw-recomp/profile` |
 | Recompia | choose `save/` inside your Recompia game folder (Settings → Saves → Save folder). Its `save/account` identity syncs with it, so both devices share one account. |
 
-## Hook games into Steam
+## Steam library
 
-In the game's Steam shortcut, go to **Properties → Launch Options** and paste
-the copied line. It looks like this:
+*Settings → Steam library → Update Steam library* adds romm-sync itself and
+every synced game to Steam as non-Steam games, with artwork from RomM (cover,
+background art, logo). Each game's shortcut syncs before and after you play.
+Run it again after adding or removing games: it adds new games, updates
+names, programs and launch options, and removes shortcuts of games you
+removed. Steam only reads its library when it starts, so romm-sync asks, then
+closes Steam, updates the library and starts Steam again (Desktop Mode only).
+
+- **Shortcuts you made yourself** with romm-sync launch options are taken
+  over. They keep their Steam ID, so play time, collections and controller
+  settings stay. Other shortcuts are never touched.
+- **Artwork you chose in Steam** is kept: romm-sync only replaces images it
+  put there itself.
+- **PC ports** run their own program: the one chosen on the game's page,
+  else the newest matching AppImage in `~/Applications`, `~/.appimage`,
+  `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin` (so a new version of
+  mkw-recomp is picked up at the next update), else for Recompia the program
+  next to its save folder.
+- **Eglantine games** run Eglantine with the game file (`-g <file>`). Choose
+  Eglantine (or keep it in one of the folders above) and add the folders that
+  hold your Switch game files; the file whose name holds the game's title ID
+  is used, the base game rather than its update or DLC.
+- A game whose program or game file is missing is listed with the reason and
+  left out until it is found.
+- A paused game's shortcut still starts the game, without syncing. So does a
+  removed game's shortcut until the next update removes it.
+
+Command line: `steam-library [--check] [--yes]`; `set --eglantine PATH`,
+`set --rom-dir DIR`, `set --program MAPPING=PATH`.
+
+### Hooking a game in by hand
+
+On a game's page, **Copy** the Steam launch options and paste them into any
+shortcut's **Properties → Launch Options**. They look like this:
 
 ```
 /home/deck/Applications/romm-sync-x86_64.AppImage run <mapping-id> -- %command%
@@ -111,21 +144,15 @@ the copied line. It looks like this:
 When you start the game, a "Getting your save ready" screen appears for a
 moment, then the game starts. After you quit, "Saving your progress" uploads
 the save. If RomM is unreachable, the game starts anyway and the save is
-uploaded next time.
-
-If one shortcut starts Eglantine itself rather than a specific game, use
-`run @eglantine -- %command%`. That syncs every Eglantine mapping.
+uploaded next time. If one shortcut starts Eglantine itself rather than a
+specific game, use `run @eglantine -- %command%` to sync every Eglantine
+mapping.
 
 ### The app in Game Mode
 
-To manage games from Game Mode as well, open the app once in Desktop Mode and
-choose **Settings → Steam → Add to Steam** (or run `add-to-steam`). It adds
-romm-sync to your Steam library as a non-Steam game, with its own library
-artwork. Steam only reads its library when it starts, so romm-sync asks
-first, then closes Steam, adds itself and starts Steam again. That is why
-this works from Desktop Mode only; in Game Mode the button explains this
-instead. After moving the AppImage, add it again (the old entry stays and
-can be removed in Steam).
+The Steam library update above also adds romm-sync itself, so you can open it
+from Game Mode (`add-to-steam` adds only the app). After moving the AppImage,
+update the library again; the old entry stays and can be removed in Steam.
 
 In Game Mode the app opens full screen with large controls. Navigation:
 
@@ -165,7 +192,8 @@ the app.
 | `set --policy newest\|local\|server` | how conflicts are settled when nobody can be asked |
 | `set --updates stable\|prerelease` | which releases updates offer |
 | `gui [--big]` | open the app (`--big`: full screen, large controls) |
-| `add-to-steam [--yes]` | add the app to Steam as a non-Steam game (restarts Steam) |
+| `steam-library [--check] [--yes]` | add, update and remove the games' Steam shortcuts (restarts Steam) |
+| `add-to-steam [--yes]` | add only the app to Steam as a non-Steam game (restarts Steam) |
 | `update [--check] [--pre]` | update the AppImage to the newest release (`--pre`: include pre-releases) |
 
 ## Files
@@ -180,7 +208,7 @@ that device's ID and paths.
 | Backups | `~/.local/share/romm-sync/backups/<mapping>/` |
 | Log | `~/.local/state/romm-sync/romm-sync.log` |
 | Cover cache | `~/.cache/romm-sync/covers/` |
-| Steam artwork | `~/.local/share/romm-sync/steam/`, copied into Steam's `userdata/<account>/config/grid/` |
+| Steam artwork | `~/.local/share/romm-sync/steam/`, copied into Steam's `userdata/<account>/config/grid/`; `artwork.json` records what romm-sync wrote there |
 | Steam shortcuts backup | `userdata/<account>/config/shortcuts.vdf.romm-sync-backup`, written before each change |
 
 ## Known limitations

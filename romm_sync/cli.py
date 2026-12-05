@@ -372,7 +372,16 @@ def cmd_run(a, cfg: Config) -> int:
         command = command[1:]
     if not command:
         raise CliError("give the game command after --, e.g. `run botw -- %command%`")
-    mappings = _select(cfg, a.ids)
+    # A game must always start from Steam: a removed or paused game starts without syncing.
+    try:
+        mappings = [m for m in cfg.select(list(a.ids) or ["@all"]) if m.enabled]
+    except KeyError as e:
+        log.warning("no mapping %r: starting the game without syncing", e.args[0])
+        out(f"romm-sync: no game {e.args[0]!r} here; starting it without syncing")
+        return _exec(command)
+    if not mappings:
+        log.info("syncing is paused for %s: starting the game without syncing", " ".join(a.ids))
+        return _exec(command)
     try:
         client = client_for(cfg)
     except CliError as e:
@@ -464,6 +473,54 @@ def cmd_add_to_steam(a, cfg: Config) -> int:
     return 0
 
 
+def cmd_steam_library(a, cfg: Config) -> int:
+    from romm_sync import shortcuts, steam
+
+    root = steam.read_shortcuts()
+    if root is None:
+        raise CliError("Steam was not found. Start Steam once and sign in, then try again.")
+    items = shortcuts.plan(cfg, root, self_command())
+    words = {shortcuts.ADD: "add", shortcuts.UPDATE: "update", shortcuts.KEEP: "up to date",
+             shortcuts.REMOVE: "remove", shortcuts.SKIP: "cannot add"}
+    for p in items:
+        detail = f" ({', '.join(p.changes)})" if p.changes else ""
+        out(f"  {words[p.action]:<11} {p.name}{detail}")
+        if p.problem:
+            out(f"              {p.problem}")
+    if not items:
+        out("No games yet.")
+    if a.check:
+        return 0
+    if steam.steam_running() and not a.yes:
+        out("Steam has to restart for this: it closes, the library is updated, and Steam starts again.")
+        if input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
+            return 1
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        from romm_sync.gui import steam_library
+    except ImportError:
+        raise CliError("updating the Steam library needs the app's Qt (use the AppImage)") from None
+    if QGuiApplication.instance() is None:
+        if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+            os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        _qt = QGuiApplication([])  # noqa: F841  (drawing needs an application object)
+    try:
+        client = client_for(cfg)
+    except CliError as e:
+        out(f"No RomM connection ({e}): shortcuts without new artwork.")
+        client = None
+    game_art = steam_library.compose(cfg, steam_library.fetch_media(client, cfg))
+    try:
+        done = steam_library.apply(cfg, self_command(), game_art, steam_library.app_images(),
+                                   progress=lambda m: out(m + "…"))
+    except steam.SteamError as e:
+        raise CliError(str(e)) from None
+    n = shortcuts.summary(done)
+    out(f"Done: {n[shortcuts.ADD]} added, {n[shortcuts.UPDATE]} updated, {n[shortcuts.REMOVE]} removed.")
+    return 0
+
+
 def cmd_update(a, cfg: Config) -> int:
     from romm_sync import update
 
@@ -508,6 +565,19 @@ def cmd_set(a, cfg: Config) -> int:
         cfg.server_versions_keep = max(0, a.server_versions_keep)
     if a.updates is not None:
         cfg.update_channel = a.updates
+    if a.eglantine is not None:
+        cfg.eglantine_exe = a.eglantine
+    if a.clear_rom_dirs:
+        cfg.rom_dirs = []
+    for d in a.rom_dir or []:
+        if d not in cfg.rom_dirs:
+            cfg.rom_dirs.append(d)
+    if a.program:
+        mid, _, prog = a.program.partition("=")
+        mp = cfg.get(mid)
+        if mp is None or not prog:
+            raise CliError("use --program MAPPING=PATH")
+        mp.game_exe = prog
     cfg.save()
     return 0
 
@@ -597,6 +667,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-y", "--yes", action="store_true", help="restart Steam without asking")
     s.set_defaults(func=cmd_add_to_steam)
 
+    s = sub.add_parser("steam-library", help="add, update and remove the games' Steam shortcuts")
+    s.add_argument("--check", action="store_true", help="only show what would change")
+    s.add_argument("-y", "--yes", action="store_true", help="restart Steam without asking")
+    s.set_defaults(func=cmd_steam_library)
+
     s = sub.add_parser("update", help="update the AppImage to the newest release")
     s.add_argument("--check", action="store_true", help="only say whether there is a newer release")
     s.add_argument("--pre", action="store_true", help="include pre-releases this time")
@@ -607,6 +682,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--backup-keep", type=int, help="local backups kept per mapping")
     s.add_argument("--server-versions-keep", type=int, help="versions RomM keeps per slot (0: all)")
     s.add_argument("--updates", choices=["stable", "prerelease"], help="which releases updates offer")
+    s.add_argument("--eglantine", help="Eglantine's program, for Steam shortcuts")
+    s.add_argument("--rom-dir", action="append", help="a folder with Switch game files (repeatable)")
+    s.add_argument("--clear-rom-dirs", action="store_true", help="forget the game file folders")
+    s.add_argument("--program", help="a game's program for its Steam shortcut: MAPPING=PATH")
     s.set_defaults(func=cmd_set)
     return p
 

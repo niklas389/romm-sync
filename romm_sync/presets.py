@@ -25,6 +25,8 @@ class Preset:
     paths: tuple[str, ...]  # candidates, first existing wins
     note: str = ""
     exclude: tuple[str, ...] = ()
+    label: str = ""  # short name of the port, e.g. in Steam shortcut names
+    exe_globs: tuple[str, ...] = ()  # how its program is usually named (case is ignored)
 
     def default_path(self) -> Optional[str]:
         for p in self.paths:
@@ -48,6 +50,8 @@ PRESETS: dict[str, Preset] = {
                 "~/.local/share/savagewind/save",
             ),
             note="The whole save/ folder, including save_0.",
+            label="Savage Wind",
+            exe_globs=("savage*wind*.appimage", "savagewind*"),
         ),
         Preset(
             key="mkw-recomp",
@@ -57,6 +61,8 @@ PRESETS: dict[str, Preset] = {
             search_term="Mario Kart World",
             paths=("~/.local/share/mkw-recomp/profile",),
             note="profile/ holds one save per in-game profile.",
+            label="mkw-recomp",
+            exe_globs=("mkw-recomp*.appimage", "mkw*recomp*"),
         ),
         Preset(
             key="recompia",
@@ -70,6 +76,8 @@ PRESETS: dict[str, Preset] = {
                 " Save folder). It includes save/account, so both devices share one account."
             ),
             exclude=(".tmp-*",),  # Recompia's half-written files
+            label="Recompia",
+            exe_globs=("recompia*.appimage", "recompia*"),
         ),
     ]
 }

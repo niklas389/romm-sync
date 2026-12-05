@@ -308,14 +308,12 @@ class SteamError(Exception):
     pass
 
 
-def add_to_steam(
-    icon: Optional[Path] = None,
-    artwork: Optional[Callable[[Path, int], None]] = None,
+def with_steam_closed(
+    work: Callable[[Path], object],
     restart: bool = True,
     progress: Callable[[str], None] = lambda _m: None,
-    target: Optional[Target] = None,
-) -> int:
-    """Close Steam if needed, add the shortcut (and artwork), start Steam again."""
+):
+    """Close Steam if it runs, call `work(config_dir)`, start Steam again."""
     cfg = user_config_dir()
     if cfg is None:
         raise SteamError("Steam was not found. Start Steam once and sign in, then try again.")
@@ -324,20 +322,49 @@ def add_to_steam(
         if not restart:
             raise SteamError("Steam is running. Close Steam first.")
         if in_game_mode():
-            raise SteamError("Add romm-sync to Steam from Desktop Mode; Steam cannot restart inside Game Mode.")
+            raise SteamError("Do this from Desktop Mode; Steam cannot restart inside Game Mode.")
         progress("Closing Steam")
         if not stop_steam(cfg):
             raise SteamError("Steam did not close. Close it yourself and try again.")
-    progress("Adding the shortcut")
-    appid = write_shortcut(cfg, icon, target)
-    if artwork:
-        grid = cfg / "grid"
-        grid.mkdir(exist_ok=True)
-        try:
-            artwork(grid, appid)
-        except Exception:  # artwork is nice to have, the shortcut is what matters
-            log.warning("could not add the Steam artwork", exc_info=True)
-    if was_running:
-        progress("Starting Steam")
-        start_steam(cfg)
-    return appid
+    try:
+        return work(cfg)
+    finally:
+        if was_running:
+            progress("Starting Steam")
+            start_steam(cfg)
+
+
+def add_to_steam(
+    icon: Optional[Path] = None,
+    artwork: Optional[Callable[[Path, int], None]] = None,
+    restart: bool = True,
+    progress: Callable[[str], None] = lambda _m: None,
+    target: Optional[Target] = None,
+) -> int:
+    """Close Steam if needed, add the shortcut (and artwork), start Steam again."""
+
+    def work(cfg: Path) -> int:
+        progress("Adding the shortcut")
+        appid = write_shortcut(cfg, icon, target)
+        if artwork:
+            grid = cfg / "grid"
+            grid.mkdir(exist_ok=True)
+            try:
+                artwork(grid, appid)
+            except Exception:  # artwork is nice to have, the shortcut is what matters
+                log.warning("could not add the Steam artwork", exc_info=True)
+        return appid
+
+    return with_steam_closed(work, restart, progress)
+
+
+def read_shortcuts() -> Optional[VdfMap]:
+    """The current shortcuts.vdf, or None without Steam."""
+    cfg = user_config_dir()
+    if cfg is None:
+        return None
+    try:
+        return _shortcuts(cfg)
+    except (OSError, ValueError):
+        log.warning("could not read Steam's shortcuts", exc_info=True)
+        return None

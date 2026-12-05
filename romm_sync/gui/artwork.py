@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Optional
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QRadialGradient
@@ -144,3 +145,111 @@ def installer(images: dict[str, Path]):
             shutil.copyfile(src, grid / f"{appid}{suffix}.png")
 
     return install
+
+
+# -- games -------------------------------------------------------------------------
+
+
+def _load(data: Optional[bytes]) -> Optional[QImage]:
+    if not data:
+        return None
+    img = QImage.fromData(data)
+    return None if img.isNull() else img
+
+
+def _fill(p: QPainter, img: QImage, rect: QRectF, focus_y: float = 0.4) -> None:
+    """Draw `img` to cover `rect`, cropping what does not fit."""
+    scale = max(rect.width() / img.width(), rect.height() / img.height())
+    w, h = img.width() * scale, img.height() * scale
+    x = rect.x() + (rect.width() - w) / 2
+    y = rect.y() + (rect.height() - h) * focus_y
+    p.drawImage(QRectF(x, y, w, h), img)
+
+
+def _contain(p: QPainter, img: QImage, rect: QRectF) -> None:
+    scale = min(rect.width() / img.width(), rect.height() / img.height())
+    w, h = img.width() * scale, img.height() * scale
+    p.drawImage(QRectF(rect.x() + (rect.width() - w) / 2, rect.y() + (rect.height() - h) / 2, w, h), img)
+
+
+def _dim(p: QPainter, w: int, h: int, top: int, bottom: int) -> None:
+    g = QLinearGradient(0, 0, 0, h)
+    g.setColorAt(0, QColor(14, 16, 20, top))
+    g.setColorAt(1, QColor(14, 16, 20, bottom))
+    p.fillRect(0, 0, w, h, g)
+
+
+def game_images(
+    folder: Path,
+    title: str,
+    cover: Optional[bytes],
+    backdrop: Optional[bytes],
+    logo: Optional[bytes],
+) -> dict[str, Path]:
+    """Steam library images for one game, from its RomM media. Must run on the UI thread.
+
+    Returns suffix -> file for what could be made (see the module doc for names)."""
+    from romm_sync.gui.widgets import blurred
+
+    folder.mkdir(parents=True, exist_ok=True)
+    cov, back, log_img = _load(cover), _load(backdrop), _load(logo)
+    real_backdrop = back is not None and backdrop != cover
+    out: dict[str, Path] = {}
+
+    def save(suffix: str, img: QImage) -> None:
+        path = folder / f"art{suffix or '_wide'}.png"
+        if img.save(str(path)):
+            out[suffix] = path
+
+    if cov is not None:
+        img = _image(600, 900)
+        p = _painter(img)
+        _fill(p, cov, QRectF(0, 0, 600, 900), 0.5)
+        p.end()
+        save("p", img)
+
+    # The hero: background art; else the cover, blurred.
+    hero_src = back if real_backdrop else None
+    soft = None
+    if hero_src is None and (backdrop or cover):
+        soft = blurred(backdrop or cover, "")
+    if hero_src is not None or soft is not None:
+        img = _image(1920, 620)
+        p = _painter(img)
+        if hero_src is not None:
+            _fill(p, hero_src, QRectF(0, 0, 1920, 620), 0.35)
+        else:
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            _fill(p, soft, QRectF(0, 0, 1920, 620), 0.5)
+            _dim(p, 1920, 620, 90, 150)
+        p.end()
+        save("_hero", img)
+
+    if log_img is not None:
+        save("_logo", log_img.convertToFormat(QImage.Format.Format_ARGB32))
+
+    # The wide capsule: background with the logo, or the cover and the title.
+    w, h = 920, 430
+    img = _image(w, h)
+    p = _painter(img)
+    if real_backdrop:
+        _fill(p, back, QRectF(0, 0, w, h), 0.35)
+        _dim(p, w, h, 40, 120)
+    elif soft is not None:
+        _fill(p, soft, QRectF(0, 0, w, h), 0.5)
+        _dim(p, w, h, 80, 160)
+    else:
+        _background(p, w, h)
+    if log_img is not None:
+        _contain(p, log_img, QRectF(w * 0.15, h * 0.18, w * 0.7, h * 0.64))
+    elif cov is not None and not real_backdrop:
+        ch = h * 0.8
+        _fill(p, cov, QRectF(w * 0.06, (h - ch) / 2, ch * 0.75, ch), 0.5)
+        _text(p, QRectF(w * 0.06 + ch * 0.75 + 36, 0, w * 0.55, h), title, 48, theme.TEXT, True,
+              Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap)
+    else:
+        _text(p, QRectF(40, 0, w - 80, h), title, 56, theme.TEXT, True,
+              Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap)
+    p.end()
+    save("", img)
+    return out
