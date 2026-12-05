@@ -128,8 +128,8 @@ def launch_for(cfg: Config, mapping: Mapping) -> Launch:
     exe = port_program(mapping)
     if exe is None:
         if mapping.emulator in presets.PRESETS:
-            return Launch(problem="The game's program was not found: choose it on the game's page.")
-        return Launch(problem="Choose the game's program on the game's page.")
+            return Launch(problem="The game's program was not found: use Choose program… on the game's page.")
+        return Launch(problem="Use Choose program… on the game's page.")
     return Launch(str(exe))
 
 

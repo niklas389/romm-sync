@@ -39,6 +39,8 @@ from romm_sync.gui import theme
 from romm_sync.gui.views import AskingResolver, ConflictView, ago, friendly_time, slot_label
 from romm_sync.gui.widgets import (
     Backdrop,
+    back_button,
+    touch_scroll,
     Card,
     ChoiceCard,
     Cover,
@@ -124,6 +126,7 @@ def scroll(inner: QWidget) -> QScrollArea:
     area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     area.setWidget(inner)
     area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+    touch_scroll(area, theme.is_big_mode())
     return area
 
 
@@ -525,6 +528,10 @@ class GamePage(Page):
         clear_layout(self.root)
         self.backdrop.clear()
         self.backdrop.load(self.app.client, mapping.backdrop, mapping.cover)
+        top = QHBoxLayout()
+        top.addWidget(back_button(self.back, "Games"))
+        top.addStretch(1)
+        self.root.addLayout(top)
         inner = QWidget()
         row = QHBoxLayout(inner)
         row.setContentsMargins(0, 0, 0, 0)
@@ -618,6 +625,7 @@ class GamePage(Page):
         col.addSpacing(m.px(14))
         col.addWidget(label("Backups on this device", "h3"))
         self.backups = QListWidget()
+        touch_scroll(self.backups, self.m.big)
         self.backups.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.backups.setMinimumHeight(m.px(150))
         items = list_backups(mapping.id)
@@ -786,6 +794,11 @@ class AddPage(Page):
         self.steps.append(fn)
         clear_layout(self.root)
         self.focus_target = None
+        if len(self.steps) > 1:
+            top = QHBoxLayout()
+            top.addWidget(back_button(self.back))
+            top.addStretch(1)
+            self.root.addLayout(top)
         fn()
         if self.focus_target is not None:
             QTimer.singleShot(0, self.focus_target.setFocus)
@@ -984,6 +997,7 @@ class AddPage(Page):
         row.addWidget(go)
         self.root.addLayout(row)
         results = QListWidget()
+        touch_scroll(results, self.m.big)
         results.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.root.addWidget(results, 1)
         status = label("", "muted")

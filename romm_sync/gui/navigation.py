@@ -302,6 +302,16 @@ class NavigationFilter(QObject):
     """Application-wide: arrows move focus, Enter clicks buttons."""
 
     def eventFilter(self, obj, event):  # noqa: N802 (Qt API)
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and event.button() == Qt.MouseButton.BackButton
+            and isinstance(obj, QWidget)
+        ):
+            # The mouse's side "back" button does what B / Escape does.
+            from romm_sync.gui.widgets import press_key
+
+            press_key(Qt.Key.Key_Escape)
+            return True
         if event.type() != QEvent.Type.KeyPress or not isinstance(obj, QWidget):
             return False
         key = event.key()
