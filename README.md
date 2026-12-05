@@ -120,9 +120,11 @@ closes Steam, updates the library and starts Steam again (Desktop Mode only).
   `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin` (so a new version of
   mkw-recomp is picked up at the next update), else for Recompia the program
   next to its save folder.
-- **Eglantine games** run Eglantine with the game file (`-g <file>`). Choose
-  Eglantine (or keep it in one of the folders above) and add the folders that
-  hold your Switch game files; the file whose name holds the game's title ID
+- **Eglantine games** run Eglantine with the game file (`-g <file>`). In
+  *Eglantine program* choose the Eglantine AppImage (a file; it is found
+  automatically in the folders above or as `eglantine` on the PATH). In
+  *Switch game folders* add the folders that hold your `.nsp` / `.xci` files;
+  the file whose name holds the game's title ID
   is used, the base game rather than its update or DLC.
 - A game whose program or game file is missing is listed with the reason and
   left out until it is found.

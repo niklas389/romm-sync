@@ -13,6 +13,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
@@ -59,7 +60,11 @@ def find_program(globs: Iterable[str], dirs: Iterable[str] = APP_DIRS) -> Option
 def eglantine_program(cfg: Config) -> Optional[Path]:
     if cfg.eglantine_exe and paths.expand(cfg.eglantine_exe).is_file():
         return paths.expand(cfg.eglantine_exe)
-    return find_program(EGLANTINE_GLOBS)
+    found = find_program(EGLANTINE_GLOBS)
+    if found is None:
+        on_path = shutil.which("eglantine")  # installed as a package
+        found = Path(on_path) if on_path else None
+    return found
 
 
 def title_id(mapping: Mapping) -> str:
