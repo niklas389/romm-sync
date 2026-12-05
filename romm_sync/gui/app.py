@@ -1262,14 +1262,23 @@ class SettingsPage(Page):
         grid.setHorizontalSpacing(m.px(12))
         grid.setVerticalSpacing(m.px(8))
         egl = games.eglantine_program(cfg)
-        grid.addWidget(label("Eglantine", "h3"), 0, 0)
-        grid.addWidget(label(str(egl) if egl else "Not found", "mono" if egl else "faint", wrap=True), 0, 1)
+        grid.addWidget(label("Eglantine program", "h3"), 0, 0)
+        grid.addWidget(
+            label(str(egl) if egl else "Not found: choose the Eglantine AppImage (the program file, not a folder).",
+                  "mono" if egl else "faint", wrap=True),
+            0,
+            1,
+        )
         egl_buttons = QHBoxLayout()
         egl_buttons.addWidget(button("Choose…", None, self._choose_eglantine))
         egl_buttons.addStretch(1)
         grid.addLayout(egl_buttons, 0, 2)
-        grid.addWidget(label("Game files", "h3"), 1, 0)
-        dirs = "\n".join(cfg.rom_dirs) if cfg.rom_dirs else "No folder yet: Eglantine games need one."
+        grid.addWidget(label("Switch game folders", "h3"), 1, 0)
+        dirs = (
+            "\n".join(cfg.rom_dirs)
+            if cfg.rom_dirs
+            else "None yet: add the folder with your .nsp / .xci files. Eglantine games need it."
+        )
         grid.addWidget(label(dirs, "mono" if cfg.rom_dirs else "faint", wrap=True), 1, 1)
         folder_buttons = QHBoxLayout()
         folder_buttons.addWidget(button("Add folder…", None, self._add_rom_dir))
@@ -1327,7 +1336,7 @@ class SettingsPage(Page):
 
     def _choose_eglantine(self) -> None:
         start = str(Path.home() / "Applications")
-        path, _ = QFileDialog.getOpenFileName(self, "Choose Eglantine", start)
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the Eglantine program (AppImage)", start)
         if path:
             self._set("eglantine_exe", path)
             self.app.go("settings")
