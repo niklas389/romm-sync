@@ -6,6 +6,7 @@ import hashlib
 from typing import Callable, Optional
 
 from PySide6.QtCore import (
+    QEvent,
     QEasingCurve,
     QObject,
     QPropertyAnimation,
@@ -16,7 +17,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -508,7 +509,8 @@ class HintBar(QWidget):
             self.row.addWidget(self._hint(glyph, text))
 
     def _hint(self, glyph: str, text: str) -> QWidget:
-        w = QWidget()
+        key = HINT_KEYS.get(glyph)
+        w = _ClickableHint(key) if key is not None else QWidget()
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(self.m.px(8))
@@ -528,6 +530,54 @@ class HintBar(QWidget):
         h.addWidget(g)
         h.addWidget(t)
         return w
+
+
+# Hints a mouse can click: they do what the controller button does.
+HINT_KEYS = {"B": Qt.Key.Key_Escape, "Y": Qt.Key.Key_F5}
+
+
+def press_key(key: Qt.Key) -> None:
+    """Act as if `key` was pressed where the keyboard focus is."""
+    target = QApplication.focusWidget() or QApplication.activeWindow()
+    if target is None:
+        return
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        QApplication.sendEvent(target, QKeyEvent(kind, key, Qt.KeyboardModifier.NoModifier))
+
+
+class _ClickableHint(QWidget):
+    def __init__(self, key: Qt.Key, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.key = key
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the focus stays where it is
+
+    def mouseReleaseEvent(self, e):  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self.rect().contains(e.position().toPoint()):
+            press_key(self.key)
+        super().mouseReleaseEvent(e)
+
+
+def back_button(on_click: Callable, text: str = "Back") -> QPushButton:
+    """A visible way back, for mouse and touch (B and Escape do the same)."""
+    return button(f"‹  {text}", "ghost", on_click)
+
+
+def touch_scroll(area: QWidget, big: bool = False) -> None:
+    """Scroll by dragging with a finger; in big mode (Game Mode) also by dragging
+    with the left button, which is how some touch screens arrive there."""
+    from PySide6.QtWidgets import QAbstractScrollArea, QScroller, QScrollerProperties
+
+    viewport = area.viewport() if isinstance(area, QAbstractScrollArea) else area
+    QScroller.grabGesture(viewport, QScroller.ScrollerGestureType.TouchGesture)
+    if big:
+        QScroller.grabGesture(viewport, QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+    scroller = QScroller.scroller(viewport)
+    props = scroller.scrollerProperties()
+    off = QScrollerProperties.OvershootPolicy.OvershootAlwaysOff
+    props.setScrollMetric(QScrollerProperties.ScrollMetric.HorizontalOvershootPolicy, off)
+    props.setScrollMetric(QScrollerProperties.ScrollMetric.VerticalOvershootPolicy, off)
+    scroller.setScrollerProperties(props)
 
 
 def clear_layout(layout) -> None:

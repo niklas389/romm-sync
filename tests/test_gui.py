@@ -72,6 +72,46 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual(sizes["_hero"], (1920, 620))
             self.assertEqual(sizes["_icon"], (256, 256))
 
+    def test_mouse_can_do_what_b_does(self):
+        from PySide6.QtCore import QPoint
+        from romm_sync.gui.widgets import HintBar, _ClickableHint
+
+        backs = []
+
+        class Page(QWidget):
+            def keyPressEvent(self, e):  # noqa: N802
+                if e.key() == Qt.Key.Key_Escape:
+                    backs.append("back")
+
+        w = Page()
+        v = QVBoxLayout(w)
+        target = QPushButton("focus here")
+        v.addWidget(target)
+        bar = HintBar(self.m)
+        bar.set_hints([("A", "Select"), ("B", "Back")])
+        v.addWidget(bar)
+        w.resize(500, 200)
+        w.show()
+        w.activateWindow()
+        target.setFocus()
+        self.settle()
+        hint_b = bar.findChildren(_ClickableHint)
+        self.assertEqual(len(hint_b), 1)  # only B is clickable
+        QTest.mouseClick(hint_b[0], Qt.MouseButton.LeftButton)
+        self.assertEqual(backs, ["back"])
+        self.assertIs(self.app.focusWidget(), target)  # the click did not move the focus
+        QTest.mouseClick(target, Qt.MouseButton.BackButton, Qt.KeyboardModifier.NoModifier, QPoint(5, 5))
+        self.assertEqual(backs, ["back", "back"])
+        w.close()
+
+    def test_scroll_areas_scroll_by_touch(self):
+        from PySide6.QtWidgets import QScroller, QScrollArea
+        from romm_sync.gui.widgets import touch_scroll
+
+        area = QScrollArea()
+        touch_scroll(area, big=True)
+        self.assertTrue(QScroller.hasScroller(area.viewport()))
+
     def test_gamepad_buttons_map_to_keys(self):
         from romm_sync.gui import navigation as nav
 
