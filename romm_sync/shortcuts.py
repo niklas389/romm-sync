@@ -5,7 +5,8 @@ A shortcut is romm-sync's when its launch options run a romm-sync mapping
 adopted: they keep their Steam ID, so play time, collections and controller
 settings stay. romm-sync sets their name, program, launch options and
 artwork, adds shortcuts for games that have none, and removes the ones whose
-game was removed from romm-sync. Other shortcuts are never touched.
+game was removed from romm-sync or set to sync only (no shortcut on this
+device). Other shortcuts are never touched.
 
 Steam reads shortcuts.vdf only when it starts, so changes are written while
 Steam is closed (see steam.with_steam_closed).
@@ -85,8 +86,12 @@ def plan(cfg: Config, root: Optional[VdfMap], self_command: str) -> list[Planned
     out: list[Planned] = []
     for mapping in cfg.mappings:
         name = shortcut_name(cfg, mapping)
-        launch = games.launch_for(cfg, mapping)
         existing = by_mapping.get(mapping.id)
+        if not mapping.steam_shortcut:
+            if existing is not None:
+                out.append(Planned(mapping.id, existing[1].get("AppName") or name, REMOVE, key=existing[0]))
+            continue
+        launch = games.launch_for(cfg, mapping)
         if existing is not None:
             key, entry = existing
             old_exe = (entry.get("Exe") or "").strip('"')

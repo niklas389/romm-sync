@@ -128,11 +128,15 @@ closes Steam, updates the library and starts Steam again (Desktop Mode only).
   is used, the base game rather than its update or DLC.
 - A game whose program or game file is missing is listed with the reason and
   left out until it is found.
+- **Sync only:** a game you only keep in sync on a device, without playing it
+  there (no game file, say), gets *Sync only* on its page. It gets no
+  shortcut on that device, and a shortcut it had is removed at the next update.
 - A paused game's shortcut still starts the game, without syncing. So does a
   removed game's shortcut until the next update removes it.
 
 Command line: `steam-library [--check] [--yes]`; `set --eglantine PATH`,
-`set --rom-dir DIR`, `set --program MAPPING=PATH`.
+`set --rom-dir DIR`, `set --program MAPPING=PATH`, `set --sync-only MAPPING`,
+`set --shortcut MAPPING`.
 
 ### Hooking a game in by hand
 

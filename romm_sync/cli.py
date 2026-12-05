@@ -597,6 +597,11 @@ def cmd_set(a, cfg: Config) -> int:
         if mp is None or not prog:
             raise CliError("use --program MAPPING=PATH")
         mp.game_exe = prog
+    for mid, on in [(m, False) for m in a.sync_only or []] + [(m, True) for m in a.shortcut or []]:
+        mp = cfg.get(mid)
+        if mp is None:
+            raise CliError(f"no game {mid!r}")
+        mp.steam_shortcut = on
     cfg.save()
     return 0
 
@@ -705,6 +710,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--rom-dir", action="append", help="a folder with Switch game files (repeatable)")
     s.add_argument("--clear-rom-dirs", action="store_true", help="forget the game file folders")
     s.add_argument("--program", help="a game's program for its Steam shortcut: MAPPING=PATH")
+    s.add_argument("--sync-only", action="append", metavar="MAPPING",
+                   help="sync this game but give it no Steam shortcut on this device (repeatable)")
+    s.add_argument("--shortcut", action="append", metavar="MAPPING",
+                   help="give a sync-only game its Steam shortcut again (repeatable)")
     s.set_defaults(func=cmd_set)
     return p
 
