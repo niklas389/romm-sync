@@ -210,6 +210,7 @@ that device's ID and paths.
 | Backups | `~/.local/share/romm-sync/backups/<mapping>/` |
 | Log | `~/.local/state/romm-sync/romm-sync.log` |
 | Cover cache | `~/.cache/romm-sync/covers/` |
+| Launch wrapper copy (about 200 MB per version, removed after two days unused) | `~/.cache/romm-sync/runtime/` |
 | Steam artwork | `~/.local/share/romm-sync/steam/`, copied into Steam's `userdata/<account>/config/grid/`; `artwork.json` records what romm-sync wrote there |
 | Steam shortcuts backup | `userdata/<account>/config/shortcuts.vdf.romm-sync-backup`, written before each change |
 

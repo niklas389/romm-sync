@@ -27,6 +27,7 @@ from romm_sync import engine as eng
 from romm_sync.config import Config, Mapping
 from romm_sync.engine import Conflict, SyncEngine, SyncResult
 from romm_sync.gui import theme
+from romm_sync.gui import gamescope
 from romm_sync.gui.kwin import FocusHelper
 from romm_sync.gui.navigation import Gamepads, NavigationFilter
 from romm_sync.gui.views import ConflictView, slot_label
@@ -436,6 +437,7 @@ def run_with_gui(
     tick = QTimer()
     tick.timeout.connect(lambda: None)
     tick.start(200)
+    gamescope.prepare(win, command)  # before the window is first shown
     win._show()
     t = threading.Thread(target=work, daemon=True)
     t.start()
