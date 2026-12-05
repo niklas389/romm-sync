@@ -16,7 +16,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -173,6 +173,109 @@ def cached_cover(path: str) -> Optional[bytes]:
 
 def store_cover(path: str, data: bytes) -> None:
     _cover_cache_path(path).write_bytes(data)
+
+
+# -- backdrop --------------------------------------------------------------------
+
+_blur_cache: dict[str, QImage] = {}
+
+
+def blurred(data: bytes, key: str = "", radius: float = 28.0) -> Optional[QImage]:
+    """A soft, blurred copy of an image, small enough to scale up cheaply."""
+    if key and key in _blur_cache:
+        return _blur_cache[key]
+    from PySide6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+
+    src = QImage.fromData(data)
+    if src.isNull():
+        return None
+    src = src.scaled(480, 480, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(src))
+    effect = QGraphicsBlurEffect()
+    effect.setBlurRadius(radius)
+    effect.setBlurHints(QGraphicsBlurEffect.BlurHint.QualityHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+    # Render a margin inside the edges: blurring fades the borders to transparent.
+    m = radius
+    out = QImage(int(src.width() - 2 * m), int(src.height() - 2 * m), QImage.Format.Format_ARGB32_Premultiplied)
+    if out.width() <= 0 or out.height() <= 0:
+        return None
+    out.fill(Qt.GlobalColor.black)
+    p = QPainter(out)
+    scene.render(p, QRectF(out.rect()), QRectF(m, m, out.width(), out.height()))
+    p.end()
+    if key:
+        _blur_cache[key] = out
+    return out
+
+
+class Backdrop(QWidget):
+    """A game's picture, blurred and dimmed, filling the space behind a page."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.image: Optional[QImage] = None
+        self.path = ""
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def set_data(self, data: Optional[bytes], key: str = "") -> None:
+        img = blurred(data, key) if data else None
+        if img is not None:
+            self.image = img
+            self.update()
+
+    def load(self, client, *paths: str) -> None:
+        """Show the first of `paths` that loads; cached ones at once."""
+        paths = tuple(p for p in paths if p)
+        if not paths:
+            return
+        self.path = paths[0]
+        for p in paths:
+            data = cached_cover(p)
+            if data:
+                self.set_data(data, p)
+                if p == paths[0]:
+                    return
+                break
+        if client is None:
+            return
+        first = paths[0]
+
+        def fetch():
+            blob = client.fetch_asset(first)
+            store_cover(first, blob)
+            return blob
+
+        def show(blob) -> None:
+            if self.path == first:
+                self.set_data(blob, first)
+
+        run_async(fetch, show, lambda _e: None, context=self)
+
+    def clear(self) -> None:
+        self.image = None
+        self.path = ""
+        self.update()
+
+    def paintEvent(self, _e):  # noqa: N802
+        p = QPainter(self)
+        r = QRectF(self.rect())
+        p.fillRect(r, QColor(theme.BG))
+        if self.image is not None:
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            iw, ih = self.image.width(), self.image.height()
+            scale = max(r.width() / iw, r.height() / ih)
+            w, h = iw * scale, ih * scale
+            p.setOpacity(0.75)
+            p.drawImage(QRectF((r.width() - w) / 2, (r.height() - h) / 2, w, h), self.image)
+            p.setOpacity(1.0)
+        g = QLinearGradient(0, 0, 0, r.height())
+        g.setColorAt(0, QColor(14, 16, 20, 95))
+        g.setColorAt(0.55, QColor(14, 16, 20, 175))
+        g.setColorAt(1, QColor(14, 16, 20, 245))
+        p.fillRect(r, g)
 
 
 _SMALL_WORDS = {"the", "a", "an", "of", "and", "der", "die", "das", "le", "la"}

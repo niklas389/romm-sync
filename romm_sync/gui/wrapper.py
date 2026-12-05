@@ -13,8 +13,7 @@ import signal
 import threading
 from typing import Optional, Sequence
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -32,6 +31,7 @@ from romm_sync.gui.kwin import FocusHelper
 from romm_sync.gui.navigation import Gamepads, NavigationFilter
 from romm_sync.gui.views import ConflictView, slot_label
 from romm_sync.gui.widgets import (
+    Backdrop,
     Cover,
     HintBar,
     Pill,
@@ -112,40 +112,6 @@ class ThreadUI:
 # -- window --------------------------------------------------------------------
 
 
-class Backdrop(QWidget):
-    """The game's cover, blurred and darkened, behind everything."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.image: Optional[QImage] = None
-
-    def set_cover(self, data: Optional[bytes]) -> None:
-        if not data:
-            return
-        img = QImage.fromData(data)
-        if img.isNull():
-            return
-        # A cheap, smooth blur: shrink a lot, then let the painter scale up.
-        self.image = img.scaled(28, 28, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                Qt.TransformationMode.SmoothTransformation)
-        self.update()
-
-    def paintEvent(self, _e):  # noqa: N802
-        p = QPainter(self)
-        r = QRectF(self.rect())
-        p.fillRect(r, QColor(theme.BG))
-        if self.image:
-            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            p.setOpacity(0.55)
-            side = max(r.width(), r.height()) * 1.2
-            p.drawImage(QRectF((r.width() - side) / 2, (r.height() - side) / 2, side, side), self.image)
-            p.setOpacity(1.0)
-        g = QLinearGradient(0, 0, 0, r.height())
-        g.setColorAt(0, QColor(14, 16, 20, 150))
-        g.setColorAt(1, QColor(14, 16, 20, 245))
-        p.fillRect(r, g)
-
-
 class LaunchWindow(QWidget):
     finished = Signal(int)
 
@@ -180,10 +146,12 @@ class LaunchWindow(QWidget):
         self.pages.addWidget(self.status_page)
         self.conflict_page: Optional[ConflictView] = None
 
-        if len(self.mappings) == 1 and self.mappings[0].cover:
-            data = cached_cover(self.mappings[0].cover)
-            self.backdrop.set_cover(data)
-            self.cover.set_image_data(data)
+        if len(self.mappings) == 1:
+            first = self.mappings[0]
+            # Cached images show at once; a missing background loads while syncing.
+            self.backdrop.load(client, first.backdrop, first.cover)
+            if first.cover:
+                self.cover.set_image_data(cached_cover(first.cover))
 
     # -- layout --
 

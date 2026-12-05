@@ -223,6 +223,10 @@ class RommClient:
         )
         return page.get("items", []) if isinstance(page, dict) else page
 
+    def get_rom(self, rom_id: int) -> dict:
+        """One game with all its details, including its media."""
+        return self.request("GET", f"/roms/{int(rom_id)}")
+
     def fetch_asset(self, path: str) -> bytes:
         """A server resource such as a cover (`path_cover_small`)."""
         if not path.startswith("/"):

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from romm_sync import __version__, archive, auth, paths, presets, steam, update
+from romm_sync import __version__, archive, auth, media, paths, presets, steam, update
 from romm_sync import config as cfgmod
 from romm_sync.api import ApiError, OfflineError, RommClient
 from romm_sync.config import Config, Mapping, SyncState
@@ -37,6 +37,7 @@ from romm_sync.engine import SyncEngine, SyncResult, list_backups, parse_time, r
 from romm_sync.gui import theme
 from romm_sync.gui.views import AskingResolver, ConflictView, ago, friendly_time, slot_label
 from romm_sync.gui.widgets import (
+    Backdrop,
     Card,
     ChoiceCard,
     Cover,
@@ -47,8 +48,10 @@ from romm_sync.gui.widgets import (
     button,
     clear_layout,
     fade_in,
+    cached_cover,
     label,
     run_async,
+    store_cover,
 )
 from romm_sync.gui.wrapper import ensure_app, has_display
 
@@ -499,6 +502,7 @@ class GamePage(Page):
     def __init__(self, app):
         super().__init__(app)
         self.mapping: Optional[Mapping] = None
+        self.backdrop = Backdrop(self)
         self.root = QVBoxLayout(self)
         self.root.setContentsMargins(self.m.px(36), self.m.px(28), self.m.px(36), self.m.px(20))
 
@@ -509,10 +513,17 @@ class GamePage(Page):
     def first_focus(self):
         return getattr(self, "sync_btn", None)
 
+    def resizeEvent(self, e):  # noqa: N802
+        self.backdrop.setGeometry(self.rect())
+        self.backdrop.lower()
+        super().resizeEvent(e)
+
     def show_mapping(self, mapping: Mapping) -> None:
         self.mapping = mapping
         m = self.m
         clear_layout(self.root)
+        self.backdrop.clear()
+        self.backdrop.load(self.app.client, mapping.backdrop, mapping.cover)
         inner = QWidget()
         row = QHBoxLayout(inner)
         row.setContentsMargins(0, 0, 0, 0)
@@ -1700,24 +1711,49 @@ class MainWindow(QWidget):
         self.go("signin")
 
     def _fill_missing_covers(self) -> None:
-        missing = [mp for mp in self.cfg.mappings if not mp.cover]
+        """Look up each game's cover, background art and logo in RomM, once."""
+        missing = [mp for mp in self.cfg.mappings if not mp.media_checked]
         if not missing or not self.client:
             return
         client = self.client
 
         def fetch():
-            return {r["id"]: r for r in client.get_roms(sorted({mp.rom_id for mp in missing}))}
+            out = {}
+            for rom_id in sorted({mp.rom_id for mp in missing}):
+                try:
+                    out[rom_id] = client.get_rom(rom_id)
+                except (ApiError, OfflineError) as e:
+                    log.info("could not look up the media of game %s: %s", rom_id, e)
+            # Fetch the background pictures too, so the syncing screen has them at once.
+            for rom in out.values():
+                path = media.backdrop(rom)
+                if path and not cached_cover(path):
+                    try:
+                        store_cover(path, client.fetch_asset(path))
+                    except (ApiError, OfflineError, ValueError):
+                        pass
+            return out
 
         def apply(roms):
             changed = False
             for mp in self.cfg.mappings:
                 rom = roms.get(mp.rom_id)
-                if rom and not mp.cover:
-                    mp.cover = rom.get("path_cover_large") or rom.get("path_cover_small") or ""
-                    changed = changed or bool(mp.cover)
+                if not rom or mp.media_checked:
+                    continue
+                mp.cover = mp.cover or media.cover(rom)
+                mp.backdrop = media.backdrop(rom)
+                mp.logo = media.logo(rom)
+                mp.media_checked = True
+                changed = True
             if changed:
                 self.cfg.save()
-                self.pages["library"].rebuild()
+                if self.current_key() == "library":
+                    self.pages["library"].rebuild()
+                shown = self.pages["game"].mapping
+                if self.current_key() == "game" and shown is not None:
+                    fresh = self.cfg.get(shown.id)
+                    if fresh is not None:
+                        self.pages["game"].backdrop.load(self.client, fresh.backdrop, fresh.cover)
 
         run_async(fetch, apply, lambda _e: None, context=self)
 
@@ -1731,6 +1767,7 @@ class MainWindow(QWidget):
             return False
         self.cfg.save()
         self.toast(f"Added {mp.rom_name or mp.title}. Copy its Steam launch options from the game page.")
+        self._fill_missing_covers()
         return True
 
     def sync_mappings(self, mappings: list[Mapping], done: Callable[[list[SyncResult]], None]) -> None:

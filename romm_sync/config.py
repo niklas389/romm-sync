@@ -44,6 +44,9 @@ class Mapping:
     exclude: list[str] = field(default_factory=list)
     enabled: bool = True
     cover: str = ""  # RomM cover path, for the GUI
+    backdrop: str = ""  # RomM background art / screenshot path
+    logo: str = ""  # RomM logo path (ScreenScraper / ES-DE)
+    media_checked: bool = False  # the media above were looked up in RomM
 
     @property
     def folder(self) -> Path:
