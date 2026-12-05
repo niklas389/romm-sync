@@ -9,6 +9,7 @@ shows the syncing screen and conflict dialog.
 from __future__ import annotations
 
 import logging
+import os
 import signal
 import subprocess
 import threading
@@ -20,6 +21,20 @@ from romm_sync.config import Mapping
 from romm_sync.engine import Conflict, SyncEngine, SyncResult
 
 log = logging.getLogger("romm_sync")
+
+# Steam hands a game the right to come to the front through these variables. Qt
+# reads and removes them when romm-sync's window starts, so they are kept here
+# (this module is imported before any window exists) and given to the game.
+ACTIVATION_VARS = ("XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID")
+_launch_env = {k: os.environ[k] for k in ACTIVATION_VARS if k in os.environ}
+
+
+def game_environment() -> dict:
+    env = dict(os.environ)
+    for k, v in _launch_env.items():
+        env.setdefault(k, v)
+    return env
+
 
 PRE = "before"
 POST = "after"
@@ -98,7 +113,7 @@ def run_game(command: Sequence[str], ui: WrapperUI) -> tuple[int, datetime, date
     """Run the game and wait for it."""
     global _game
     start = datetime.now(timezone.utc)
-    proc = subprocess.Popen(list(command))
+    proc = subprocess.Popen(list(command), env=game_environment())
     _game = proc
     forwarded = {}
     if threading.current_thread() is threading.main_thread():

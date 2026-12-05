@@ -28,6 +28,7 @@ from romm_sync import engine as eng
 from romm_sync.config import Config, Mapping
 from romm_sync.engine import Conflict, SyncEngine, SyncResult
 from romm_sync.gui import theme
+from romm_sync.gui.kwin import FocusHelper
 from romm_sync.gui.navigation import Gamepads, NavigationFilter
 from romm_sync.gui.views import ConflictView, slot_label
 from romm_sync.gui.widgets import (
@@ -150,6 +151,7 @@ class LaunchWindow(QWidget):
 
     def __init__(self, cfg: Config, client, mappings: Sequence[Mapping], m: theme.Metrics):
         super().__init__()
+        self.focus = FocusHelper()
         self.cfg = cfg
         self.client = client
         self.mappings = list(mappings)
@@ -331,12 +333,14 @@ class LaunchWindow(QWidget):
 
     def on_game(self, running: bool) -> None:
         if running:
+            self.focus.start()
             self.spinner.set_state("ok")
             self.step.setText("Ready — starting the game")
             self.hints.hide()
             # Let the tick show briefly; the game window takes over anyway.
             QTimer.singleShot(700, self.hide)
         else:
+            self.focus.stop()
             self._show()
 
     def on_done(self, code: int) -> None:
@@ -455,6 +459,7 @@ def run_with_gui(
     try:
         app.exec()
     finally:
+        win.focus.stop()
         tick.stop()
         for sig, handler in old.items():
             signal.signal(sig, handler)
