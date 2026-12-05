@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from romm_sync import media, paths, shortcuts, steam
-from romm_sync.api import ApiError, OfflineError
 from romm_sync.config import Config
 from romm_sync.gui import artwork
 from romm_sync.gui.widgets import cached_cover, store_cover
@@ -29,8 +28,8 @@ def _asset(client, path: str) -> Optional[bytes]:
         try:
             data = client.fetch_asset(path)
             store_cover(path, data)
-        except (ApiError, OfflineError, ValueError, OSError) as e:
-            log.info("could not load %s: %s", path, e)
+        except Exception as e:  # one missing image must not stop the update
+            log.warning("could not load %s: %s", path, e)
             return None
     return data
 
@@ -44,8 +43,8 @@ def fetch_media(client, cfg: Config) -> dict[str, dict[str, Optional[bytes]]]:
                 rom = client.get_rom(mp.rom_id)
                 cover = cover or media.cover(rom)
                 backdrop, logo = media.backdrop(rom), media.logo(rom)
-            except (ApiError, OfflineError) as e:
-                log.info("could not look up the media of %s: %s", mp.id, e)
+            except Exception as e:  # the shortcut matters more than its artwork
+                log.warning("could not look up the media of %s: %s", mp.id, e)
         out[mp.id] = {
             "title": mp.rom_name or mp.title,
             "cover": _asset(client, cover),

@@ -46,6 +46,17 @@ def normalize_url(url: str) -> str:
     return url
 
 
+def _safe_path(path: str) -> str:
+    """Encode what may not appear in a URL as-is, such as the space in RomM's
+    cover addresses (`…/big.webp?ts=2026-11-16 21:36:11`). Already-encoded
+    parts are kept."""
+    base, sep, query = path.partition("?")
+    base = urllib.parse.quote(base, safe="/%:@!$&'()*+,;=-._~")
+    if sep:
+        query = urllib.parse.quote(query, safe="=&%:@!$'()*+,;/?-._~")
+    return base + sep + query
+
+
 class RommClient:
     def __init__(
         self,
@@ -111,7 +122,7 @@ class RommClient:
             headers["Content-Type"] = content_type
         if auth and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        url = self.server_url + path if absolute else self._url(path, params)
+        url = self.server_url + _safe_path(path) if absolute else self._url(path, params)
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(
