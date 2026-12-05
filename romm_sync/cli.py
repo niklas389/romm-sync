@@ -398,8 +398,25 @@ def cmd_run(a, cfg: Config) -> int:
         if run_with_gui is not None:
             code = run_with_gui(cfg, engine, mappings, command)
             if code is not None:
+                _exit_now(code)
                 return code
     return run_wrapped(engine, mappings, command, ConsoleUI(cfg))
+
+
+def _exit_now(code: int) -> None:
+    """End the process at once once the game and its sync are done.
+
+    Steam shows the game as running until this process is gone. Ending here
+    skips the teardown of Qt, D-Bus and worker threads, which must never keep
+    the player on Steam's "game running" screen."""
+    log.info("exiting with code %s", code)
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(code & 0xFF if code >= 0 else 1)
 
 
 def _exec(command: list[str]) -> int:

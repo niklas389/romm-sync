@@ -158,6 +158,43 @@ class LaunchWindowTests(unittest.TestCase):
         stored = [s for s in self.server.state.saves.values() if s["slot"] == "eglantine"]
         self.assertEqual(len(stored), 2)  # before the game, and after it
 
+    def window(self):
+        from romm_sync.config import Config, Mapping
+        from romm_sync.gui.wrapper import LaunchWindow, POST, ensure_app
+
+        app, m = ensure_app(False)
+        mapping = Mapping(id="g", rom_id=1, slot="s", path=self.tmp.name, emulator="mkw-recomp")
+        win = LaunchWindow(Config(), None, [mapping], m)
+        win._show()
+        win.on_game(True)
+        win.hide()  # as the 700 ms timer would
+        win.on_game(False)
+        win.on_phase(POST, [mapping])
+        emitted = []
+        win.finished.connect(emitted.append)
+        return app, win, mapping, emitted
+
+    def test_after_the_game_a_good_sync_ends_without_showing_the_window(self):
+        from romm_sync.engine import SyncResult
+
+        app, win, mapping, emitted = self.window()
+        win.on_result(mapping, SyncResult("g", "uploaded", "Uploaded"))
+        win.on_done(0)
+        app.processEvents()
+        self.assertFalse(win.isVisible())
+        self.assertEqual(emitted, [0])  # at once: Steam leaves its game screen when we exit
+
+    def test_after_the_game_a_failed_sync_shows_the_window(self):
+        from romm_sync.engine import SyncResult
+
+        app, win, mapping, emitted = self.window()
+        win.on_result(mapping, SyncResult("g", "error", "Upload failed"))
+        win.on_done(0)
+        app.processEvents()
+        self.assertTrue(win.isVisible())
+        self.assertEqual(emitted, [])
+        win.close()
+
 
 if __name__ == "__main__":
     unittest.main()

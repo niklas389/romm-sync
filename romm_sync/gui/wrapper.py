@@ -118,6 +118,7 @@ class LaunchWindow(QWidget):
     def __init__(self, cfg: Config, client, mappings: Sequence[Mapping], m: theme.Metrics):
         super().__init__()
         self.focus = FocusHelper()
+        self.after_game = False
         self.cfg = cfg
         self.client = client
         self.mappings = list(mappings)
@@ -280,6 +281,7 @@ class LaunchWindow(QWidget):
         self.hints.show()
         self._escape = lambda: self._answer(eng.SKIP)
         self.conflict_page.focus_default()
+        self._show()
 
     def on_ask_launch(self, results: list) -> None:
         failed = [r for r in results if not r.ok and r.status != "offline"]
@@ -298,6 +300,7 @@ class LaunchWindow(QWidget):
         self._escape = lambda: self._answer(CANCEL)
         self._f5 = lambda: self._answer(RETRY)
         play.setFocus()
+        self._show()
 
     def on_game(self, running: bool) -> None:
         if running:
@@ -308,16 +311,23 @@ class LaunchWindow(QWidget):
             # Let the tick show briefly; the game window takes over anyway.
             QTimer.singleShot(700, self.hide)
         else:
+            # Stay hidden while the save uploads: on KDE a window shown now can
+            # end up behind Big Picture, which then shows an empty "game running"
+            # screen. The window comes back only when the player must decide.
             self.focus.stop()
-            self._show()
+            self.after_game = True
 
     def on_done(self, code: int) -> None:
         bad = [r for r in self.results if not r.ok]
         if not bad:
             self.spinner.set_state("ok")
             self.step.setText("Saved to RomM" if self.phase_ == POST else "Done")
-            QTimer.singleShot(1200, lambda: self.finished.emit(code))
+            if self.isVisible():
+                QTimer.singleShot(1200, lambda: self.finished.emit(code))
+            else:
+                self.finished.emit(code)
             return
+        self._show()
         self.spinner.set_state("warn" if all(r.status == "offline" for r in bad) else "bad")
         offline = all(r.status == "offline" for r in bad)
         self.step.setText(
@@ -370,6 +380,8 @@ class LaunchWindow(QWidget):
         super().keyPressEvent(e)
 
     def _show(self) -> None:
+        if self.isVisible():
+            return
         if self.m.big:
             self.showFullScreen()
         else:
@@ -377,6 +389,9 @@ class LaunchWindow(QWidget):
             self.show()
         self.raise_()
         self.activateWindow()
+        if self.after_game:
+            # KWin keeps a window shown without user input behind Big Picture.
+            self.focus.raise_own()
 
 
 def ensure_app(big: bool) -> tuple[QApplication, theme.Metrics]:
@@ -427,6 +442,7 @@ def run_with_gui(
     try:
         app.exec()
     finally:
+        log.info("syncing window closed")
         win.focus.stop()
         tick.stop()
         for sig, handler in old.items():
