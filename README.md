@@ -2,8 +2,8 @@
 
 Keeps game save folders in sync with a [RomM](https://romm.app/) server (5.5+),
 across Linux desktops and SteamOS devices. Made for emulators and PC ports
-that keep their saves in folders: Eglantine, Savage Wind, mkw-recomp, Recompia
-and anything else you point it at.
+that keep their saves in folders: Eglantine, Savage Wind, mkw-recomp, Recompia,
+Project Dodo and anything else you point it at.
 
 Before a game starts, romm-sync fetches the newest save from RomM. When the
 game exits, it uploads the new one. You hook it into a game through Steam
@@ -85,7 +85,7 @@ delay a game. Update both devices, so that they run the same version.
    - *Eglantine*: save folders are found automatically and matched to your
      RomM games by the title ID in the ROM file name. *Add all matched* adds
      them in one go.
-   - *PC port*: Savage Wind, mkw-recomp or Recompia. Pick the RomM game and
+   - *PC port*: Savage Wind, mkw-recomp, Recompia or Project Dodo. Pick the RomM game and
      check the folder.
    - *Other folder*: any game or emulator.
 4. In *Settings → Steam library*, add your Eglantine game folder and choose
@@ -99,6 +99,7 @@ paths and Eglantine profile IDs differ.
 | Savage Wind | `$SAVAGEWIND_DATA_ROOT/save`, else `~/.local/share/savagewind/save` |
 | mkw-recomp | `~/.local/share/mkw-recomp/profile` |
 | Recompia | choose `save/` inside your Recompia game folder (Settings → Saves → Save folder). Its `save/account` identity syncs with it, so both devices share one account. |
+| Project Dodo | `user/device_save` inside the game folder chosen in its launcher (read from `~/.local/share/ACNHRecomp/launcher.ini`), else `~/.local/share/ACNHRecomp/Game/user/device_save`. Its own backups and save profiles (`user/backups`, `user/profiles`) stay on the device. |
 
 ## Steam library
 
@@ -117,9 +118,11 @@ closes Steam, updates the library and starts Steam again (Desktop Mode only).
   put there itself.
 - **PC ports** run their own program: the one chosen on the game's page,
   else the newest matching AppImage in `~/Applications`, `~/.appimage`,
-  `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin` (so a new version of
-  mkw-recomp is picked up at the next update), else for Recompia the program
-  next to its save folder.
+  `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin`, or in a folder directly
+  inside one of them (so a new version of mkw-recomp is picked up at the next
+  update), else for Recompia the program next to its save folder. Project Dodo
+  starts with its `Start ACNHRecomp.sh`, found through the menu entry its
+  launcher's *Add to desktop* makes.
 - **Eglantine games** run Eglantine with the game file (`-g <file>`). In
   *Eglantine program* choose the Eglantine AppImage (a file; it is found
   automatically in the folders above or as `eglantine` on the PATH). In
