@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from romm_sync import paths
 
@@ -27,13 +28,100 @@ class Preset:
     exclude: tuple[str, ...] = ()
     label: str = ""  # short name of the port, e.g. in Steam shortcut names
     exe_globs: tuple[str, ...] = ()  # how its program is usually named (case is ignored)
+    find_paths: Optional[Callable[[], list[str]]] = None  # save folders found on this device, best first
+    find_exe: Optional[Callable[[], Optional[Path]]] = None  # its program, where the port records it
 
     def default_path(self) -> Optional[str]:
+        found = self.find_paths() if self.find_paths else []
+        for p in found:
+            if paths.expand(p).is_dir():
+                return p
+        if found:
+            return found[0]
         for p in self.paths:
             if paths.expand(p).is_dir():
                 return p
         resolved = [p for p in self.paths if "$" not in str(paths.expand(p))]
         return resolved[0] if resolved else None
+
+
+# -- Project Dodo (Animal Crossing: New Horizons) --------------------------------------
+#
+# From its README and launcher sources (github.com/Nycolazs/ProjectDodo): the island
+# is in <game folder>/user/device_save. The game folder is chosen in its launcher,
+# which records it as launcher.build in launcher.ini in ~/.local/share/ACNHRecomp;
+# the default is ~/.local/share/ACNHRecomp/Game. The Linux package is a folder with
+# "Start ACNHRecomp.sh"; "Add to desktop" writes io.github.acnhrecomp.desktop.
+
+
+def _data_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
+def _tilde(path: Path) -> str:
+    home = str(Path.home())
+    s = str(path)
+    return "~" + s[len(home):] if s.startswith(home + os.sep) else s
+
+
+def _ini_value(file: Path, section: str, key: str) -> str:
+    """`key` of `[section]` (or a `section.key = …` line) in a small ini file."""
+    try:
+        lines = file.read_text(errors="replace").splitlines()
+    except OSError:
+        return ""
+    current = ""
+    for line in lines:
+        line = line.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip()
+            continue
+        k, sep, v = line.partition("=")
+        if sep and (k.strip() == f"{section}.{key}" or (current == section and k.strip() == key)):
+            return v.strip()
+    return ""
+
+
+def project_dodo_saves() -> list[str]:
+    home = _data_home() / "ACNHRecomp"
+    roots: list[Path] = []
+    build = _ini_value(home / "launcher.ini", "launcher", "build")
+    if build:
+        b = Path(build).expanduser()
+        # The layouts its launcher accepts: a prepared game folder, the repository, a portable folder.
+        roots += [b, b / "private" / "acnh", b / "data", b.parent]
+    roots.append(home / "Game")
+    with_user = [r for r in roots if (r / "user").is_dir()]
+    ordered = with_user or roots[:1] or [home / "Game"]
+    out: list[str] = []
+    for r in ordered:
+        p = _tilde(r / "user" / "device_save")
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def project_dodo_program() -> Optional[Path]:
+    entry = _data_home() / "applications" / "io.github.acnhrecomp.desktop"
+    try:
+        lines = entry.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("Exec="):
+            try:
+                words = shlex.split(line[5:])
+            except ValueError:
+                return None
+            exe = Path(words[0]) if words else None
+            if exe and exe.is_file() and os.access(exe, os.X_OK):
+                # The package's start script, when it is beside the launcher.
+                script = exe.parent / "Start ACNHRecomp.sh"
+                return script if script.is_file() and os.access(script, os.X_OK) else exe
+            return None
+    return None
 
 
 PRESETS: dict[str, Preset] = {
@@ -78,6 +166,22 @@ PRESETS: dict[str, Preset] = {
             exclude=(".tmp-*",),  # Recompia's half-written files
             label="Recompia",
             exe_globs=("recompia*.appimage", "recompia*"),
+        ),
+        Preset(
+            key="project-dodo",
+            name="Animal Crossing: New Horizons (Project Dodo)",
+            emulator="project-dodo",
+            slot="project-dodo",
+            search_term="Animal Crossing New Horizons",
+            paths=("~/.local/share/ACNHRecomp/Game/user/device_save",),
+            note=(
+                "The island: user/device_save inside the game folder chosen in Project Dodo's"
+                " launcher. The game writes its first save at the end of the first day."
+            ),
+            label="Project Dodo",
+            exe_globs=("start acnhrecomp.sh",),
+            find_paths=project_dodo_saves,
+            find_exe=project_dodo_program,
         ),
     ]
 }

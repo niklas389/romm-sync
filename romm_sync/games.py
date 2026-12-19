@@ -1,9 +1,10 @@
 """How each synced game is started on this device, for its Steam shortcut.
 
-- PC ports (Savage Wind, mkw-recomp, Recompia) run their own program. It is
-  the one set on the game, else found in the usual AppImage folders (the
-  newest when several versions are there), else for Recompia next to its
-  save folder.
+- PC ports (Savage Wind, mkw-recomp, Recompia, Project Dodo) run their own
+  program. It is the one set on the game, else the one the port records
+  (Project Dodo's menu entry), else found in the usual AppImage folders or a
+  folder directly inside them (the newest when several versions are there),
+  else for Recompia next to its save folder.
 - Eglantine games run Eglantine with the game file: the file in the ROM
   folders whose name holds the game's title ID.
 """
@@ -42,16 +43,21 @@ def _matches(name: str, globs: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(low, g) for g in globs)
 
 
+def _entries(folder: Path) -> list[Path]:
+    try:
+        return list(folder.iterdir())
+    except OSError:
+        return []
+
+
 def find_program(globs: Iterable[str], dirs: Iterable[str] = APP_DIRS) -> Optional[Path]:
-    """The newest executable file matching one of `globs` in `dirs`."""
+    """The newest executable file matching one of `globs` in `dirs`, or in a
+    folder directly inside them (a port unpacked into its own folder)."""
+    globs = tuple(globs)
     found = []
     for d in dirs:
-        folder = paths.expand(d)
-        try:
-            entries = list(folder.iterdir())
-        except OSError:
-            continue
-        for f in entries:
+        top = _entries(paths.expand(d))
+        for f in top + [g for sub in top if sub.is_dir() for g in _entries(sub)]:
             if f.is_file() and os.access(f, os.X_OK) and _matches(f.name, globs):
                 found.append(f)
     return max(found, key=lambda f: f.stat().st_mtime, default=None)
@@ -102,7 +108,13 @@ def port_program(mapping: Mapping) -> Optional[Path]:
     preset = presets.PRESETS.get(mapping.emulator)
     if mapping.game_exe and paths.expand(mapping.game_exe).is_file():
         return paths.expand(mapping.game_exe)
-    if preset is None or not preset.exe_globs:
+    if preset is None:
+        return None
+    if preset.find_exe:
+        recorded = preset.find_exe()
+        if recorded is not None:
+            return recorded
+    if not preset.exe_globs:
         return None
     found = find_program(preset.exe_globs)
     if found is None:
