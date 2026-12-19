@@ -190,6 +190,19 @@ class SyncTests(unittest.TestCase):
             cfg.save()
         self.assertEqual(self.a.sync().status, "offline")
 
+    def test_a_surprising_answer_is_an_error_not_a_crash(self):
+        # E.g. a proxy's sign-in page instead of RomM: the game must still be offered.
+        from unittest import mock
+
+        write(self.a.saves, {"a.sav": b"1"})
+        with mock.patch.object(RommClient, "negotiate", side_effect=KeyError("operations")):
+            self.assertEqual(self.a.sync().status, "error")
+        with mock.patch("urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b"<html>Sign in</html>"
+            r = self.a.sync()
+        self.assertEqual(r.status, "error")
+        self.assertIn("sign-in", r.message)
+
     def test_separate_slots_do_not_touch_each_other(self):
         write(self.a.saves, {"progress.sav": b"emulator"})
         self.a.sync()

@@ -148,7 +148,13 @@ class RommClient:
             return payload
         if not payload:
             return None
-        return json.loads(payload)
+        try:
+            return json.loads(payload)
+        except ValueError:
+            # A proxy's sign-in or error page, served with status 200.
+            raise ApiError(
+                200, "the server did not answer with RomM data (a sign-in or proxy page?)", method, path
+            ) from None
 
     # -- pairing ----------------------------------------------------------
 

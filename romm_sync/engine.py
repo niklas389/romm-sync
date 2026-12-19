@@ -177,6 +177,9 @@ class SyncEngine:
         except (ApiError, archive.ArchiveError, OSError, Busy) as e:
             log.exception("sync of %s failed", mapping.id)
             result = SyncResult(mapping.id, "error", str(e))
+        except Exception as e:  # a surprise must not keep the game from starting
+            log.exception("sync of %s failed unexpectedly", mapping.id)
+            result = SyncResult(mapping.id, "error", f"Unexpected error: {e or type(e).__name__}")
         log.info("%s: %s (%s)", mapping.id, result.status, result.message)
         self.state.update(
             mapping.id,
