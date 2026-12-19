@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from romm_sync import paths
 
@@ -27,15 +28,14 @@ class Preset:
     exclude: tuple[str, ...] = ()
     label: str = ""  # short name of the port, e.g. in Steam shortcut names
     exe_globs: tuple[str, ...] = ()  # how its program is usually named (case is ignored)
-    # For a port that comes as a folder with a launcher in it. The launcher closes
-    # once the game is up, so the game itself (the player) has to be the program
-    # that is started: the save is uploaded when that program ends.
-    players: tuple[str, ...] = ()  # the game's own program in that folder, best first
+    find_paths: Optional[Callable[[], list[str]]] = None  # save folders found on this device, best first
+    find_exe: Optional[Callable[[], Optional[Path]]] = None  # its program, where the port records it
+    # For a port whose program is a launcher that closes once the game is up. The
+    # save is uploaded when the started program ends, so the game itself (the
+    # player) is started instead, with the game folder as its argument.
+    players: tuple[str, ...] = ()  # the player's names beside the launcher, best first
     compat_player: str = ""  # the one of `players` for CPUs without AVX2
-    exe_folders: tuple[str, ...] = ()  # how that folder is usually named (case is ignored)
-    desktop_entry: str = ""  # the .desktop file its launcher makes, whose Path= is that folder
-    game_folder_up: int = 0  # the game folder is this many levels above the save folder,
-    # and is passed to the player as its argument
+    game_folder_up: int = 0  # the game folder is this many levels above the save folder
 
     def game_folder(self, save_folder: Path) -> Optional[Path]:
         if not self.game_folder_up:
@@ -43,11 +43,99 @@ class Preset:
         return save_folder.parents[self.game_folder_up - 1]
 
     def default_path(self) -> Optional[str]:
+        found = self.find_paths() if self.find_paths else []
+        for p in found:
+            if paths.expand(p).is_dir():
+                return p
+        if found:
+            return found[0]
         for p in self.paths:
             if paths.expand(p).is_dir():
                 return p
         resolved = [p for p in self.paths if "$" not in str(paths.expand(p))]
         return resolved[0] if resolved else None
+
+
+# -- Project Dodo (Animal Crossing: New Horizons) --------------------------------------
+#
+# From its README and launcher sources (github.com/Nycolazs/ProjectDodo): the island
+# is in <game folder>/user/device_save. The game folder is chosen in its launcher,
+# which records it as launcher.build in launcher.ini in ~/.local/share/ACNHRecomp;
+# the default is ~/.local/share/ACNHRecomp/Game. The Linux package is a folder with
+# "Start ACNHRecomp.sh"; "Add to desktop" writes io.github.acnhrecomp.desktop.
+# The launcher starts the player (acnh, or acnh_compat for a CPU without AVX2) beside
+# it in the background and closes (launcher/pipeline.cpp, launch_game). The player
+# takes the game folder as its argument (runtime/src/platform_linux.cpp, main).
+
+
+def _data_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
+def _tilde(path: Path) -> str:
+    home = str(Path.home())
+    s = str(path)
+    return "~" + s[len(home):] if s.startswith(home + os.sep) else s
+
+
+def _ini_value(file: Path, section: str, key: str) -> str:
+    """`key` of `[section]` (or a `section.key = …` line) in a small ini file."""
+    try:
+        lines = file.read_text(errors="replace").splitlines()
+    except OSError:
+        return ""
+    current = ""
+    for line in lines:
+        line = line.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip()
+            continue
+        k, sep, v = line.partition("=")
+        if sep and (k.strip() == f"{section}.{key}" or (current == section and k.strip() == key)):
+            return v.strip()
+    return ""
+
+
+def project_dodo_saves() -> list[str]:
+    home = _data_home() / "ACNHRecomp"
+    roots: list[Path] = []
+    build = _ini_value(home / "launcher.ini", "launcher", "build")
+    if build:
+        b = Path(build).expanduser()
+        # The layouts its launcher accepts: a prepared game folder, the repository, a portable folder.
+        roots += [b, b / "private" / "acnh", b / "data", b.parent]
+    roots.append(home / "Game")
+    with_user = [r for r in roots if (r / "user").is_dir()]
+    ordered = with_user or roots[:1] or [home / "Game"]
+    out: list[str] = []
+    for r in ordered:
+        p = _tilde(r / "user" / "device_save")
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def project_dodo_program() -> Optional[Path]:
+    entry = _data_home() / "applications" / "io.github.acnhrecomp.desktop"
+    try:
+        lines = entry.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        if line.startswith("Exec="):
+            try:
+                words = shlex.split(line[5:])
+            except ValueError:
+                return None
+            exe = Path(words[0]) if words else None
+            if exe and exe.is_file() and os.access(exe, os.X_OK):
+                # The package's start script, when it is beside the launcher.
+                script = exe.parent / "Start ACNHRecomp.sh"
+                return script if script.is_file() and os.access(script, os.X_OK) else exe
+            return None
+    return None
 
 
 PRESETS: dict[str, Preset] = {
@@ -99,24 +187,17 @@ PRESETS: dict[str, Preset] = {
             emulator="project-dodo",
             slot="project-dodo",
             search_term="Animal Crossing New Horizons",
-            # <game folder>/user/device_save. The game folder is the launcher's
-            # "Game" folder (launcher/files.cpp, default_game_dir), or the install
-            # folder itself when the game was built from source.
-            paths=(
-                "$NX_DATA_ROOT/user/device_save",
-                "$XDG_DATA_HOME/ACNHRecomp/Game/user/device_save",
-                "~/.local/share/ACNHRecomp/Game/user/device_save",
-                "~/.local/share/ACNHRecomp/user/device_save",
-            ),
+            paths=("~/.local/share/ACNHRecomp/Game/user/device_save",),
             note=(
-                "user/device_save inside the game folder: the island in play. Save profiles,"
-                " backups and the list of players (users.txt) stay on each device."
+                "The island: user/device_save inside the game folder chosen in Project Dodo's"
+                " launcher. The game writes its first save at the end of the first day."
             ),
             label="Project Dodo",
+            exe_globs=("start acnhrecomp.sh",),
+            find_paths=project_dodo_saves,
+            find_exe=project_dodo_program,
             players=("acnh", "acnh_compat"),
             compat_player="acnh_compat",
-            exe_folders=("acnhrecomp*", "project*dodo*"),
-            desktop_entry="io.github.acnhrecomp.desktop",
             game_folder_up=2,
         ),
     ]

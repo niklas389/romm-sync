@@ -120,6 +120,18 @@ class LaunchWindow(QWidget):
         super().__init__()
         self.focus = FocusHelper()
         self.after_game = False
+        self.ended = False  # the run is over: the window may close
+        # Hides the window shortly after the game starts.
+        self.hide_timer = QTimer(self)
+        self.hide_timer.setSingleShot(True)
+        self.hide_timer.setInterval(700)
+        self.hide_timer.timeout.connect(self.hide)
+        # Shows it again when saving after the game takes more than a moment.
+        self.slow_timer = QTimer(self)
+        self.slow_timer.setSingleShot(True)
+        self.slow_timer.setInterval(1500)
+        self.slow_timer.timeout.connect(self._show)
+        self.finished.connect(self._ended)
         self.cfg = cfg
         self.client = client
         self.mappings = list(mappings)
@@ -306,19 +318,46 @@ class LaunchWindow(QWidget):
     def on_game(self, running: bool) -> None:
         if running:
             self.focus.start()
-            self.spinner.set_state("ok")
-            self.step.setText("Ready — starting the game")
+            offline = any(r.status == "offline" for r in self.results)
+            if offline:
+                # Say so: a newer save may be waiting on RomM.
+                self.spinner.set_state("warn")
+                self.step.setText("RomM is not reachable")
+                self.detail.setText("Starting with the save on this device. It syncs next time.")
+            else:
+                self.spinner.set_state("ok")
+                self.step.setText("Ready — starting the game")
+            self.hide_timer.setInterval(3000 if offline else 700)
             self.hints.hide()
             # Let the tick show briefly; the game window takes over anyway.
-            QTimer.singleShot(700, self.hide)
+            self.hide_timer.start()
         else:
-            # Stay hidden while the save uploads: on KDE a window shown now can
-            # end up behind Big Picture, which then shows an empty "game running"
-            # screen. The window comes back only when the player must decide.
+            # A quick save stays out of sight: the window comes back when the
+            # player must decide, or when saving takes more than a moment (a
+            # large save, a slow connection), so the wait is explained.
+            # A game that ended at once must not have its window hidden now.
+            self.hide_timer.stop()
             self.focus.stop()
             self.after_game = True
+            self.slow_timer.start()
+
+    def _ended(self, _code: int = 0) -> None:
+        self.ended = True
+        self.hide_timer.stop()
+        self.slow_timer.stop()
+
+    def closeEvent(self, e):  # noqa: N802
+        # Closing the window must not end the run: the game would not start, or
+        # its save would not be uploaded. It answers a question like B does.
+        if self.ended:
+            e.accept()
+            return
+        e.ignore()
+        if getattr(self, "_escape", None):
+            self._escape()
 
     def on_done(self, code: int) -> None:
+        self.slow_timer.stop()
         bad = [r for r in self.results if not r.ok]
         if not bad:
             self.spinner.set_state("ok")
@@ -431,6 +470,7 @@ def run_with_gui(
             bridge.done.emit(outcome["code"])
 
     win.finished.connect(lambda code: app.exit(code))
+    app.setQuitOnLastWindowClosed(False)  # hiding or closing the window never ends the run
     # Signals (Steam stopping the game) are handled on the main thread; a timer
     # gives Python a moment to run its handlers while Qt's loop is busy.
     old = install_signal_forwarding()

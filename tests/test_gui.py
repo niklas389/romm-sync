@@ -222,6 +222,48 @@ class LaunchWindowTests(unittest.TestCase):
         self.assertFalse(win.isVisible())
         self.assertEqual(emitted, [0])  # at once: Steam leaves its game screen when we exit
 
+    def test_a_slow_save_after_the_game_shows_the_window(self):
+        app, win, mapping, emitted = self.window()
+        win.slow_timer.setInterval(50)
+        win.slow_timer.start()
+        end = time.time() + 0.3
+        while time.time() < end:
+            app.processEvents()
+        self.assertTrue(win.isVisible())  # "Saving your progress", while the upload runs
+        win._ended()
+
+    def test_a_game_that_ends_at_once_does_not_hide_a_question(self):
+        from romm_sync.config import Config, Mapping
+        from romm_sync.engine import SyncResult
+        from romm_sync.gui.wrapper import LaunchWindow, POST, ensure_app
+
+        app, m = ensure_app(False)
+        mapping = Mapping(id="g", rom_id=1, slot="s", path=self.tmp.name, emulator="mkw-recomp")
+        win = LaunchWindow(Config(), None, [mapping], m)
+        win._show()
+        win.hide_timer.setInterval(50)
+        win.on_game(True)  # the window is to hide in a moment…
+        win.on_game(False)  # …but the game is already over
+        win.on_phase(POST, [mapping])
+        win.on_result(mapping, SyncResult("g", "error", "Upload failed"))
+        win.on_done(0)
+        end = time.time() + 0.3
+        while time.time() < end:
+            app.processEvents()
+        self.assertTrue(win.isVisible())
+        win._ended()
+
+    def test_closing_the_window_does_not_end_the_run(self):
+        app, win, mapping, emitted = self.window()
+        win._show()
+        win.close()
+        app.processEvents()
+        self.assertTrue(win.isVisible())
+        self.assertEqual(emitted, [])
+        win._ended()
+        win.close()
+        self.assertFalse(win.isVisible())
+
     def test_after_the_game_a_failed_sync_shows_the_window(self):
         from romm_sync.engine import SyncResult
 

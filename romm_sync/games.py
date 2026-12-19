@@ -1,12 +1,10 @@
 """How each synced game is started on this device, for its Steam shortcut.
 
-- PC ports (Savage Wind, mkw-recomp, Recompia) run their own program. It is
-  the one set on the game, else found in the usual AppImage folders (the
-  newest when several versions are there), else for Recompia next to its
-  save folder.
-- Project Dodo comes as a folder with a launcher that closes once the game is
-  up. Its player (acnh) is started instead, with the game folder, so that the
-  save is uploaded when the game ends and not when the launcher does.
+- PC ports (Savage Wind, mkw-recomp, Recompia, Project Dodo) run their own
+  program. It is the one set on the game, else the one the port records
+  (Project Dodo's menu entry), else found in the usual AppImage folders or a
+  folder directly inside them (the newest when several versions are there),
+  else for Recompia next to its save folder.
 - Eglantine games run Eglantine with the game file: the file in the ROM
   folders whose name holds the game's title ID.
 """
@@ -45,16 +43,21 @@ def _matches(name: str, globs: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(low, g) for g in globs)
 
 
+def _entries(folder: Path) -> list[Path]:
+    try:
+        return list(folder.iterdir())
+    except OSError:
+        return []
+
+
 def find_program(globs: Iterable[str], dirs: Iterable[str] = APP_DIRS) -> Optional[Path]:
-    """The newest executable file matching one of `globs` in `dirs`."""
+    """The newest executable file matching one of `globs` in `dirs`, or in a
+    folder directly inside them (a port unpacked into its own folder)."""
+    globs = tuple(globs)
     found = []
     for d in dirs:
-        folder = paths.expand(d)
-        try:
-            entries = list(folder.iterdir())
-        except OSError:
-            continue
-        for f in entries:
+        top = _entries(paths.expand(d))
+        for f in top + [g for sub in top if sub.is_dir() for g in _entries(sub)]:
             if f.is_file() and os.access(f, os.X_OK) and _matches(f.name, globs):
                 found.append(f)
     return max(found, key=lambda f: f.stat().st_mtime, default=None)
@@ -122,55 +125,15 @@ def player_in(preset: presets.Preset, folder: Path) -> Optional[Path]:
     return None
 
 
-def _desktop_entry_folder(name: str) -> Optional[Path]:
-    """The folder a launcher's own .desktop file starts in (its Path= line)."""
-    data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    try:
-        text = (Path(data_home) / "applications" / name).read_text(errors="replace")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        if line.startswith("Path="):
-            return Path(line[5:].strip())
-    return None
-
-
-def find_player(preset: presets.Preset, save_folder: Path, dirs: Iterable[str] = APP_DIRS) -> Optional[Path]:
-    """A folder port's player: where its launcher said it is, else in a folder
-    of the port's name in the usual places, else built inside the game folder."""
-    folders: list[Path] = []
-    if preset.desktop_entry:
-        entry = _desktop_entry_folder(preset.desktop_entry)
-        if entry is not None:
-            folders.append(entry)
-    for d in (*dirs, "~"):
-        try:
-            entries = sorted(paths.expand(d).iterdir())
-        except OSError:
-            continue
-        folders += [f for f in entries if f.is_dir() and _matches(f.name, preset.exe_folders)]
-    game = preset.game_folder(save_folder)
-    if game is not None:
-        folders.append(game / "build")  # built from source
-    for folder in folders:
-        found = player_in(preset, folder)
-        if found is not None:
-            return found
-    return None
-
-
-def port_program(mapping: Mapping) -> Optional[Path]:
-    preset = presets.PRESETS.get(mapping.emulator)
+def _port_program(mapping: Mapping, preset: Optional[presets.Preset]) -> Optional[Path]:
     if mapping.game_exe and paths.expand(mapping.game_exe).is_file():
-        chosen = paths.expand(mapping.game_exe)
-        if preset is not None and preset.players and chosen.name not in preset.players:
-            # The launcher or its start script was chosen: the player beside it is meant.
-            return player_in(preset, chosen.parent) or chosen
-        return chosen
+        return paths.expand(mapping.game_exe)
     if preset is None:
         return None
-    if preset.players:
-        return find_player(preset, mapping.folder)
+    if preset.find_exe:
+        recorded = preset.find_exe()
+        if recorded is not None:
+            return recorded
     if not preset.exe_globs:
         return None
     found = find_program(preset.exe_globs)
@@ -179,6 +142,20 @@ def port_program(mapping: Mapping) -> Optional[Path]:
         parent = mapping.folder.parent
         found = find_program(preset.exe_globs, [str(parent)])
     return found
+
+
+def port_program(mapping: Mapping) -> Optional[Path]:
+    preset = presets.PRESETS.get(mapping.emulator)
+    found = _port_program(mapping, preset)
+    if preset is None or not preset.players or (found is not None and found.name in preset.players):
+        return found
+    # A launcher was found or chosen. It closes once the game is up, and the save
+    # would be uploaded then: the player beside it is started instead.
+    player = player_in(preset, found.parent) if found is not None else None
+    if player is None:
+        game = preset.game_folder(mapping.folder)
+        player = player_in(preset, game / "build") if game is not None else None  # built from source
+    return player or found
 
 
 def launch_for(cfg: Config, mapping: Mapping) -> Launch:
@@ -200,8 +177,9 @@ def launch_for(cfg: Config, mapping: Mapping) -> Launch:
             return Launch(problem="The game's program was not found: use Choose program… on the game's page.")
         return Launch(problem="Use Choose program… on the game's page.")
     preset = presets.PRESETS.get(mapping.emulator)
-    game = preset.game_folder(mapping.folder) if preset else None
-    return Launch(str(exe), [str(game)] if game is not None else [])
+    if preset is not None and exe.name in preset.players:
+        return Launch(str(exe), [str(preset.game_folder(mapping.folder))])
+    return Launch(str(exe))
 
 
 def emulator_label(emulator: str) -> str:
