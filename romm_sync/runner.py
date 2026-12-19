@@ -62,6 +62,17 @@ class WrapperUI(Protocol):
     def done(self, results: Sequence[SyncResult]) -> None: ...
 
 
+# When RomM cannot be reached, wait and try again: a handheld that just woke up
+# has no network for a few seconds, and playing on would start from an old save
+# (before the game) or leave the new one on this device (after it). Seconds
+# between tries, per phase; a game start is held up less than its end.
+OFFLINE_WAITS = {PRE: (2, 3), POST: (2, 4, 6)}
+# Only a failure this quick means "no network yet". A slow one is a server that
+# does not answer, and trying again would only keep the player waiting.
+QUICK_FAILURE = 5.0
+_sleep = time.sleep
+
+
 def sync_all(
     engine: SyncEngine,
     mappings: Sequence[Mapping],
@@ -71,15 +82,26 @@ def sync_all(
 ) -> list[SyncResult]:
     ui.phase(phase, mappings)
     results = []
+    waits = iter(OFFLINE_WAITS.get(phase, ()))  # shared: one wait for the network, not one per game
     for m in mappings:
-        r = engine.sync(
-            m,
-            resolver=ui.resolve,
-            progress=lambda msg, m=m: ui.progress(m, msg),
-            play_session=(
-                dict(play_session, rom_id=m.rom_id, save_slot=m.slot) if play_session else None
-            ),
-        )
+        while True:
+            started = time.monotonic()
+            r = engine.sync(
+                m,
+                resolver=ui.resolve,
+                progress=lambda msg, m=m: ui.progress(m, msg),
+                play_session=(
+                    dict(play_session, rom_id=m.rom_id, save_slot=m.slot) if play_session else None
+                ),
+            )
+            if r.status != "offline" or time.monotonic() - started > QUICK_FAILURE:
+                break
+            wait = next(waits, None)
+            if wait is None:
+                break
+            log.info("%s: RomM not reachable %s the game, trying again in %ss", m.id, phase, wait)
+            ui.progress(m, "No connection yet, trying again")
+            _sleep(wait)
         ui.result(m, r)
         results.append(r)
     return results

@@ -36,6 +36,14 @@ SteamOS Game Mode, whether you use a mouse, a keyboard or a controller.
   **Whatever gets replaced is backed up on this device first**, every time.
   When nobody can be asked (no screen, or a script), a setting decides; by
   default the newest save wins.
+- **Around a game:** the save is synced before the game starts and again after
+  it exits. When RomM cannot be reached, romm-sync waits a few seconds and
+  tries again (a handheld that just woke up has no network yet), then starts
+  the game with the save on this device and says so; the save syncs the next
+  time. After the game the window stays out of sight for a quick save, and
+  shows when saving takes longer or needs a decision. A game stopped from
+  Steam still gets its save uploaded. No problem with RomM keeps a game from
+  starting: at worst you are asked whether to play anyway.
 - Eglantine saves sync across devices even though each Eglantine install has
   its own profile ID. Only the contents of the game's folder
   (`…/save/0000000000000000/<profile>/<title-id>/`) are synced. Eglantine's
