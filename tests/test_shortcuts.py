@@ -65,6 +65,53 @@ class ShortcutsTest(unittest.TestCase):
         (self.steam_cfg / "shortcuts.vdf").write_bytes(steam.dumps(root))
         return steam._shortcuts(self.steam_cfg)
 
+    def dodo(self):
+        """A Project Dodo release folder and a mapping of its default save folder."""
+        folder = self.home / "Games/ACNHRecomp"
+        for name in ("acnh", "acnh_compat", "ACNHRecomp Launcher", "Start ACNHRecomp.sh"):
+            exe(folder / name)
+        mapping = Mapping(id="dodo", rom_id=2, slot="project-dodo", emulator="project-dodo",
+                          path="~/.local/share/ACNHRecomp/Game/user/device_save",
+                          rom_name="Animal Crossing: New Horizons")
+        self.cfg.mappings.append(mapping)
+        return folder, mapping
+
+    def test_project_dodo_starts_its_player_with_the_game_folder(self):
+        folder, mapping = self.dodo()
+        game = str(self.home / ".local/share/ACNHRecomp/Game")
+        with mock.patch.object(games, "_has_avx2", return_value=True):
+            launch = games.launch_for(self.cfg, mapping)
+        self.assertEqual((launch.exe, launch.args), (str(folder / "acnh"), [game]))
+        with mock.patch.object(games, "_has_avx2", return_value=False):
+            self.assertEqual(games.port_program(mapping), folder / "acnh_compat")
+        items = {p.mapping_id: p for p in shortcuts.plan(self.cfg, None, SELF)}
+        self.assertEqual(items["dodo"].name, "Animal Crossing: New Horizons (Project Dodo)")
+        self.assertTrue(items["dodo"].launch_options.endswith(f"run dodo -- %command% {game}"))
+
+    def test_project_dodo_never_starts_the_launcher(self):
+        # The launcher closes once the game is up: the save would be uploaded then.
+        folder, mapping = self.dodo()
+        elsewhere = self.home / "opt/dodo"
+        exe(elsewhere / "acnh")
+        mapping.game_exe = str(exe(elsewhere / "Start ACNHRecomp.sh"))
+        self.assertEqual(games.port_program(mapping), elsewhere / "acnh")
+
+    def test_project_dodo_is_found_through_its_desktop_entry(self):
+        folder, mapping = self.dodo()
+        elsewhere = self.home / "opt/dodo"
+        exe(elsewhere / "acnh")
+        entry = self.home / ".local/share/applications/io.github.acnhrecomp.desktop"
+        entry.parent.mkdir(parents=True)
+        entry.write_text(f'[Desktop Entry]\nExec="{elsewhere}/ACNHRecomp Launcher"\nPath={elsewhere}/\n')
+        self.assertEqual(games.port_program(mapping), elsewhere / "acnh")
+
+    def test_project_dodo_built_from_source(self):
+        mapping = Mapping(id="src", rom_id=2, slot="project-dodo", emulator="project-dodo",
+                          path="~/.local/share/ACNHRecomp/user/device_save")
+        player = exe(self.home / ".local/share/ACNHRecomp/build/acnh")
+        launch = games.launch_for(self.cfg, mapping)
+        self.assertEqual((launch.exe, launch.args), (str(player), [str(self.home / ".local/share/ACNHRecomp")]))
+
     def test_finds_programs_and_the_base_game_file(self):
         self.assertEqual(games.port_program(self.cfg.mappings[0]), self.mkw)
         self.assertEqual(games.eglantine_program(self.cfg), self.egl)

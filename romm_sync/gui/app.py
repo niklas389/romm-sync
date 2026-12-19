@@ -852,7 +852,7 @@ class AddPage(Page):
         tiles = [
             ("Eglantine", f"{len(new)} new save folder{'s' if len(new) != 1 else ''} found" if found else "No Eglantine saves found",
              lambda: self.step(lambda: self.eglantine(new)), bool(new)),
-            ("PC port", "Savage Wind, mkw-recomp, Recompia", lambda: self.step(self.choose_preset), True),
+            ("PC port", "Savage Wind, mkw-recomp, Recompia, Project Dodo", lambda: self.step(self.choose_preset), True),
             ("Other folder", "Any emulator or game", lambda: self.step(self.custom), True),
         ]
         for title, sub, fn, enabled in tiles:
@@ -979,9 +979,9 @@ class AddPage(Page):
     def choose_preset(self) -> None:
         m = self.m
         self.root.addLayout(page_header("PC port", "Pick the port. You can change the folder next."))
-        row = QHBoxLayout()
-        row.setSpacing(m.px(18))
-        for p in presets.PRESETS.values():
+        grid = QGridLayout()
+        grid.setSpacing(m.px(18))
+        for i, p in enumerate(presets.PRESETS.values()):
             card = ChoiceCard()
             card.setFixedSize(m.px(300), m.px(170))
             v = QVBoxLayout(card)
@@ -991,11 +991,11 @@ class AddPage(Page):
             default = p.default_path()
             v.addWidget(label(default or "Folder: you choose", "mono", wrap=True))
             card.activated.connect(lambda p=p: self._use_preset(p))
-            row.addWidget(card)
+            grid.addWidget(card, i // 3, i % 3)  # three to a row: a fourth does not fit a Steam Deck
             if self.focus_target is None:
                 self.focus_target = card
-        row.addStretch(1)
-        self.root.addLayout(row)
+        grid.setColumnStretch(3, 1)
+        self.root.addLayout(grid)
         self.root.addStretch(1)
 
     def _use_preset(self, p: presets.Preset) -> None:

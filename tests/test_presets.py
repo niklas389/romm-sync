@@ -61,5 +61,36 @@ class EglantineDetectionTest(unittest.TestCase):
         self.assertFalse(presets.rom_matches_title_id(rom, BOTW))
 
 
+class ProjectDodoPresetTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        for var in ("XDG_DATA_HOME", "NX_DATA_ROOT"):
+            os.environ.pop(var, None)
+        self.preset = presets.PRESETS["project-dodo"]
+
+    def test_defaults_to_the_launchers_game_folder(self):
+        self.assertEqual(self.preset.default_path(), "~/.local/share/ACNHRecomp/Game/user/device_save")
+
+    def test_finds_a_game_built_from_source(self):
+        (self.home / ".local/share/ACNHRecomp/user/device_save").mkdir(parents=True)
+        self.assertEqual(self.preset.default_path(), "~/.local/share/ACNHRecomp/user/device_save")
+
+    def test_follows_xdg_data_home(self):
+        data = self.home / "data"
+        (data / "ACNHRecomp/Game/user/device_save").mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+            self.assertEqual(self.preset.default_path(), "$XDG_DATA_HOME/ACNHRecomp/Game/user/device_save")
+
+    def test_the_game_folder_is_two_above_the_save(self):
+        save = self.home / "Game/user/device_save"
+        self.assertEqual(self.preset.game_folder(save), self.home / "Game")
+        self.assertIsNone(presets.PRESETS["mkw-recomp"].game_folder(save))
+
+
 if __name__ == "__main__":
     unittest.main()

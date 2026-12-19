@@ -19,6 +19,7 @@ SLOT_NAMES = {
     "savage-wind": "Savage Wind",
     "mkw-recomp": "mkw-recomp",
     "recompia": "Recompia",
+    "project-dodo": "Project Dodo",
 }
 
 

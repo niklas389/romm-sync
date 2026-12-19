@@ -2,8 +2,8 @@
 
 Keeps game save folders in sync with a [RomM](https://romm.app/) server (5.5+),
 across Linux desktops and SteamOS devices. Made for emulators and PC ports
-that keep their saves in folders: Eglantine, Savage Wind, mkw-recomp, Recompia
-and anything else you point it at.
+that keep their saves in folders: Eglantine, Savage Wind, mkw-recomp, Recompia,
+Project Dodo and anything else you point it at.
 
 Before a game starts, romm-sync fetches the newest save from RomM. When the
 game exits, it uploads the new one. You hook it into a game through Steam
@@ -85,8 +85,8 @@ delay a game. Update both devices, so that they run the same version.
    - *Eglantine*: save folders are found automatically and matched to your
      RomM games by the title ID in the ROM file name. *Add all matched* adds
      them in one go.
-   - *PC port*: Savage Wind, mkw-recomp or Recompia. Pick the RomM game and
-     check the folder.
+   - *PC port*: Savage Wind, mkw-recomp, Recompia or Project Dodo. Pick the
+     RomM game and check the folder.
    - *Other folder*: any game or emulator.
 4. In *Settings → Steam library*, add your Eglantine game folder and choose
    **Update Steam library**.
@@ -99,6 +99,14 @@ paths and Eglantine profile IDs differ.
 | Savage Wind | `$SAVAGEWIND_DATA_ROOT/save`, else `~/.local/share/savagewind/save` |
 | mkw-recomp | `~/.local/share/mkw-recomp/profile` |
 | Recompia | choose `save/` inside your Recompia game folder (Settings → Saves → Save folder). Its `save/account` identity syncs with it, so both devices share one account. |
+| Project Dodo | `user/device_save` inside its game folder: `~/.local/share/ACNHRecomp/Game` by default (`$XDG_DATA_HOME/ACNHRecomp/Game` when that is set), `~/.local/share/ACNHRecomp` when built from source |
+
+**Project Dodo** keeps one island per game folder, in `user/device_save`, and
+that folder is what syncs. Its save profiles (`user/profiles`), backups and the
+list of players (`users.txt`) stay on each device: if several people play on
+one island, add the players in the same order on each device. Switch save
+profiles on one device only, or the other device's next sync replaces the
+island in play there (after backing it up).
 
 ## Steam library
 
@@ -120,6 +128,14 @@ closes Steam, updates the library and starts Steam again (Desktop Mode only).
   `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin` (so a new version of
   mkw-recomp is picked up at the next update), else for Recompia the program
   next to its save folder.
+- **Project Dodo** runs its player (`acnh`, or `acnh_compat` on a CPU without
+  AVX2) with the game folder, not its launcher: the launcher closes once the
+  game is up, and the save would be uploaded then, before you have played. The
+  player is found where the launcher's *Add to desktop* points, else in an
+  `ACNHRecomp` folder in the folders above or in your home folder. If you
+  choose the launcher or `Start ACNHRecomp.sh` as the program, the player
+  beside it is used. Open the launcher yourself for its settings, updates and
+  save profiles.
 - **Eglantine games** run Eglantine with the game file (`-g <file>`). In
   *Eglantine program* choose the Eglantine AppImage (a file; it is found
   automatically in the folders above or as `eglantine` on the PATH). In

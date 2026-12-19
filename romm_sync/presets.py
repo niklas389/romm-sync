@@ -27,6 +27,20 @@ class Preset:
     exclude: tuple[str, ...] = ()
     label: str = ""  # short name of the port, e.g. in Steam shortcut names
     exe_globs: tuple[str, ...] = ()  # how its program is usually named (case is ignored)
+    # For a port that comes as a folder with a launcher in it. The launcher closes
+    # once the game is up, so the game itself (the player) has to be the program
+    # that is started: the save is uploaded when that program ends.
+    players: tuple[str, ...] = ()  # the game's own program in that folder, best first
+    compat_player: str = ""  # the one of `players` for CPUs without AVX2
+    exe_folders: tuple[str, ...] = ()  # how that folder is usually named (case is ignored)
+    desktop_entry: str = ""  # the .desktop file its launcher makes, whose Path= is that folder
+    game_folder_up: int = 0  # the game folder is this many levels above the save folder,
+    # and is passed to the player as its argument
+
+    def game_folder(self, save_folder: Path) -> Optional[Path]:
+        if not self.game_folder_up:
+            return None
+        return save_folder.parents[self.game_folder_up - 1]
 
     def default_path(self) -> Optional[str]:
         for p in self.paths:
@@ -78,6 +92,32 @@ PRESETS: dict[str, Preset] = {
             exclude=(".tmp-*",),  # Recompia's half-written files
             label="Recompia",
             exe_globs=("recompia*.appimage", "recompia*"),
+        ),
+        Preset(
+            key="project-dodo",
+            name="Animal Crossing: New Horizons (Project Dodo)",
+            emulator="project-dodo",
+            slot="project-dodo",
+            search_term="Animal Crossing New Horizons",
+            # <game folder>/user/device_save. The game folder is the launcher's
+            # "Game" folder (launcher/files.cpp, default_game_dir), or the install
+            # folder itself when the game was built from source.
+            paths=(
+                "$NX_DATA_ROOT/user/device_save",
+                "$XDG_DATA_HOME/ACNHRecomp/Game/user/device_save",
+                "~/.local/share/ACNHRecomp/Game/user/device_save",
+                "~/.local/share/ACNHRecomp/user/device_save",
+            ),
+            note=(
+                "user/device_save inside the game folder: the island in play. Save profiles,"
+                " backups and the list of players (users.txt) stay on each device."
+            ),
+            label="Project Dodo",
+            players=("acnh", "acnh_compat"),
+            compat_player="acnh_compat",
+            exe_folders=("acnhrecomp*", "project*dodo*"),
+            desktop_entry="io.github.acnhrecomp.desktop",
+            game_folder_up=2,
         ),
     ]
 }
