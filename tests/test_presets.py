@@ -106,8 +106,40 @@ class ProjectDodoTest(unittest.TestCase):
         (apps / "io.github.acnhrecomp.desktop").write_text(
             f'[Desktop Entry]\nName=Project Dodo\nExec="{pkg}/ACNHRecomp Launcher"\n'
         )
-        mapping = Mapping(id="acnh", rom_id=1, slot="project-dodo", path="~/x", emulator="project-dodo")
+        mapping = Mapping(id="acnh", rom_id=1, slot="project-dodo", emulator="project-dodo",
+                          path="~/.local/share/ACNHRecomp/Game/user/device_save")
+        # Without the player beside it, the package's start script is all there is.
         self.assertEqual(games.port_program(mapping), pkg / "Start ACNHRecomp.sh")
+        self.assertEqual(games.launch_for(None, mapping).args, [])
+
+        # The launcher closes once the game is up, so the player is started, with the game folder.
+        for name in ("acnh", "acnh_compat"):
+            (pkg / name).write_bytes(b"\x7fELF")
+            (pkg / name).chmod(0o755)
+        game = str(self.home / ".local/share/ACNHRecomp/Game")
+        with mock.patch.object(games, "_has_avx2", return_value=True):
+            launch = games.launch_for(None, mapping)
+        self.assertEqual((launch.exe, launch.args), (str(pkg / "acnh"), [game]))
+        with mock.patch.object(games, "_has_avx2", return_value=False):
+            self.assertEqual(games.port_program(mapping), pkg / "acnh_compat")
+
+        # Choosing the launcher by hand leads to the player too.
+        mapping.game_exe = str(pkg / "ACNHRecomp Launcher")
+        with mock.patch.object(games, "_has_avx2", return_value=True):
+            self.assertEqual(games.port_program(mapping), pkg / "acnh")
+
+    def test_player_of_a_game_built_from_source(self):
+        from romm_sync import games
+        from romm_sync.config import Mapping
+
+        player = self.home / ".local/share/ACNHRecomp/build/acnh"
+        player.parent.mkdir(parents=True)
+        player.write_bytes(b"\x7fELF")
+        player.chmod(0o755)
+        mapping = Mapping(id="acnh", rom_id=1, slot="project-dodo", emulator="project-dodo",
+                          path="~/.local/share/ACNHRecomp/user/device_save")
+        launch = games.launch_for(None, mapping)
+        self.assertEqual((launch.exe, launch.args), (str(player), [str(self.home / ".local/share/ACNHRecomp")]))
 
     def test_program_in_its_own_folder_in_an_app_folder(self):
         from romm_sync import games

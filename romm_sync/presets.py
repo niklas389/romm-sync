@@ -30,6 +30,17 @@ class Preset:
     exe_globs: tuple[str, ...] = ()  # how its program is usually named (case is ignored)
     find_paths: Optional[Callable[[], list[str]]] = None  # save folders found on this device, best first
     find_exe: Optional[Callable[[], Optional[Path]]] = None  # its program, where the port records it
+    # For a port whose program is a launcher that closes once the game is up. The
+    # save is uploaded when the started program ends, so the game itself (the
+    # player) is started instead, with the game folder as its argument.
+    players: tuple[str, ...] = ()  # the player's names beside the launcher, best first
+    compat_player: str = ""  # the one of `players` for CPUs without AVX2
+    game_folder_up: int = 0  # the game folder is this many levels above the save folder
+
+    def game_folder(self, save_folder: Path) -> Optional[Path]:
+        if not self.game_folder_up:
+            return None
+        return save_folder.parents[self.game_folder_up - 1]
 
     def default_path(self) -> Optional[str]:
         found = self.find_paths() if self.find_paths else []
@@ -52,6 +63,9 @@ class Preset:
 # which records it as launcher.build in launcher.ini in ~/.local/share/ACNHRecomp;
 # the default is ~/.local/share/ACNHRecomp/Game. The Linux package is a folder with
 # "Start ACNHRecomp.sh"; "Add to desktop" writes io.github.acnhrecomp.desktop.
+# The launcher starts the player (acnh, or acnh_compat for a CPU without AVX2) beside
+# it in the background and closes (launcher/pipeline.cpp, launch_game). The player
+# takes the game folder as its argument (runtime/src/platform_linux.cpp, main).
 
 
 def _data_home() -> Path:
@@ -182,6 +196,9 @@ PRESETS: dict[str, Preset] = {
             exe_globs=("start acnhrecomp.sh",),
             find_paths=project_dodo_saves,
             find_exe=project_dodo_program,
+            players=("acnh", "acnh_compat"),
+            compat_player="acnh_compat",
+            game_folder_up=2,
         ),
     ]
 }

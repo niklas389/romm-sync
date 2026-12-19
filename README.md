@@ -128,9 +128,16 @@ closes Steam, updates the library and starts Steam again (Desktop Mode only).
   else the newest matching AppImage in `~/Applications`, `~/.appimage`,
   `~/AppImages`, `~/.local/bin`, `~/Games` or `~/bin`, or in a folder directly
   inside one of them (so a new version of mkw-recomp is picked up at the next
-  update), else for Recompia the program next to its save folder. Project Dodo
-  starts with its `Start ACNHRecomp.sh`, found through the menu entry its
-  launcher's *Add to desktop* makes.
+  update), else for Recompia the program next to its save folder. Project Dodo's
+  package is found through the menu entry its launcher's *Add to desktop*
+  makes.
+- **Project Dodo** starts with its player (`acnh`, or `acnh_compat` on a CPU
+  without AVX2) and the game folder, not with its launcher. The launcher
+  closes once the game is up, and the save would be uploaded then, before you
+  have played, and not after. If you choose the launcher or
+  `Start ACNHRecomp.sh` as the program, the player beside it is used. Open the
+  launcher yourself to prepare the game the first time, and for its settings,
+  updates and save profiles.
 - **Eglantine games** run Eglantine with the game file (`-g <file>`). In
   *Eglantine program* choose the Eglantine AppImage (a file; it is found
   automatically in the folders above or as `eglantine` on the PATH). In

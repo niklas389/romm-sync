@@ -104,8 +104,28 @@ def find_rom(title: str, rom_dirs: Iterable[str], max_depth: int = 4) -> Optiona
     return best
 
 
-def port_program(mapping: Mapping) -> Optional[Path]:
-    preset = presets.PRESETS.get(mapping.emulator)
+def _has_avx2() -> bool:
+    try:
+        flags = Path("/proc/cpuinfo").read_text(errors="replace")
+    except OSError:
+        return True
+    return re.search(r"\bavx2\b", flags) is not None
+
+
+def player_in(preset: presets.Preset, folder: Path) -> Optional[Path]:
+    """The game's own program in a port's folder, for this CPU."""
+    names = list(preset.players)
+    if preset.compat_player in names and not _has_avx2():
+        names.remove(preset.compat_player)
+        names.insert(0, preset.compat_player)
+    for name in names:
+        f = folder / name
+        if f.is_file() and os.access(f, os.X_OK):
+            return f
+    return None
+
+
+def _port_program(mapping: Mapping, preset: Optional[presets.Preset]) -> Optional[Path]:
     if mapping.game_exe and paths.expand(mapping.game_exe).is_file():
         return paths.expand(mapping.game_exe)
     if preset is None:
@@ -122,6 +142,20 @@ def port_program(mapping: Mapping) -> Optional[Path]:
         parent = mapping.folder.parent
         found = find_program(preset.exe_globs, [str(parent)])
     return found
+
+
+def port_program(mapping: Mapping) -> Optional[Path]:
+    preset = presets.PRESETS.get(mapping.emulator)
+    found = _port_program(mapping, preset)
+    if preset is None or not preset.players or (found is not None and found.name in preset.players):
+        return found
+    # A launcher was found or chosen. It closes once the game is up, and the save
+    # would be uploaded then: the player beside it is started instead.
+    player = player_in(preset, found.parent) if found is not None else None
+    if player is None:
+        game = preset.game_folder(mapping.folder)
+        player = player_in(preset, game / "build") if game is not None else None  # built from source
+    return player or found
 
 
 def launch_for(cfg: Config, mapping: Mapping) -> Launch:
@@ -142,6 +176,9 @@ def launch_for(cfg: Config, mapping: Mapping) -> Launch:
         if mapping.emulator in presets.PRESETS:
             return Launch(problem="The game's program was not found: use Choose program… on the game's page.")
         return Launch(problem="Use Choose program… on the game's page.")
+    preset = presets.PRESETS.get(mapping.emulator)
+    if preset is not None and exe.name in preset.players:
+        return Launch(str(exe), [str(preset.game_folder(mapping.folder))])
     return Launch(str(exe))
 
 
